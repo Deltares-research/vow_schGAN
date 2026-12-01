@@ -5,7 +5,8 @@ SchemaGAN input matrix, run SchemaGAN, and mask the result at the ground surface
 This reproduces exactly what was done for `cs_O62,7`. All design decisions are
 fixed in the code, so every cross-section is processed the same way.
 
-All commands are run in PowerShell from the repository root `D:\codes\vow_schGAN`.
+All commands are run in PowerShell from the repository root (the cloned `vow_schGAN` folder).
+For a worked example with real data see `example\` and `src\run_example.py`.
 
 ---
 
@@ -14,7 +15,7 @@ All commands are run in PowerShell from the repository root `D:\codes\vow_schGAN
 Everything under `data\` is local input/output and is **not** tracked by git.
 
 ```
-D:\codes\vow_schGAN\
+vow_schGAN\
   data\
     cs\
       cs_guide.csv                    master list of cross-sections (one row each)
@@ -24,7 +25,7 @@ D:\codes\vow_schGAN\
     cpts\                             CPT files (.gef or BRO .xml), subfolders allowed
     boreholes\                        borehole BRO .xml files (BHR...)
     models\
-      schemaGAN.h5                    the trained SchemaGAN model
+      schemaGAN.h5                    the trained SchemaGAN model (src\download_schemagan_model.py)
 ```
 
 ---
@@ -109,10 +110,7 @@ Outputs, written next to the profile CSV (`<stem>` = profile file name without `
 
 ---
 
-## 4. Step 2 – run SchemaGAN and mask (run in your own terminal)
-
-TensorFlow needs your user folder, so run this in your own PowerShell window, not
-through the Copilot sandbox:
+## 4. Step 2 – run SchemaGAN and mask
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "data\cs\cs_O63,5"
@@ -120,6 +118,10 @@ through the Copilot sandbox:
 
 `--cs-folder` is the folder containing `<stem>_schemagan_input.csv`. Always run
 step 1 first (step 2 reads the frame file step 1 writes).
+
+The SchemaGAN generator keeps its Dropout layers active during prediction, so each run
+gives a slightly different realization. Add `--seed 42` (any integer) to get a
+reproducible result.
 
 Outputs in the same folder (overwritten on every run):
 
@@ -187,5 +189,6 @@ All files are in `src\modules\cross_section\` unless another path is given.
 | `WARNING: profile points deviate up to ... m` | the profile is not a straight line | check the profile; tests are still projected on A–B |
 | `could not write ...png ... is it open in another program?` | the PNG is open in a viewer | close it and rerun |
 | `Expected exactly one '*_schemagan_input.csv'` in step 2 | step 1 was not run for that folder | run step 1 first |
-| `PermissionError ... .keras\keras.json` | step 2 was run inside the sandbox | run it in your own terminal |
+| `PermissionError ... .keras\keras.json` | TensorFlow cannot write to `C:\Users\<you>\.keras` (e.g. run inside a sandboxed tool) | run it in a normal terminal |
+| `Model not found` | `data\models\schemaGAN.h5` missing | run `src\download_schemagan_model.py` or pass `--model` |
 | Many `WARNING:root:Key ... is not defined in the gef file` | normal geolib_plus messages for GEF files | ignore |

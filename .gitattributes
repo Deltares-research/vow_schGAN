@@ -1,0 +1,4 @@
+# Keep example input data byte-identical on every platform
+example/** -text
+example/**/*.md text
+

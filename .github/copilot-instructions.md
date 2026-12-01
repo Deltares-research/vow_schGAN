@@ -1,47 +1,30 @@
 # Copilot Instructions for VOW_SCHGAN
 
-## Project Purpose
-This repository implements a workflow for preparing Cone Penetration Test (CPT) data for use with SchemaGAN, a generative model for geotechnical soil schematization in the VOW project.
+## Project purpose
+Build subsurface schematisations of dike cross-sections with SchemaGAN (VOW project, Deltares):
+1. **Borehole → Ic**: BRO borehole XMLs (NEN 5104 soil names) are converted into synthetic Ic profiles via
+   digitised NEN 5104 triangles (`src/modules/NEN_graph/`, `src/modules/borehole_ic/`).
+2. **Cross-section → SchemaGAN**: CPTs and boreholes along a profile line go into a 32 × 512 input matrix.
+   SchemaGAN fills it, and the result is masked at the ground surface (`src/modules/cross_section/`).
 
-## Architecture & Data Flow
-- **Raw CPT data** (`.gef` files) is placed in `data/raw/`.
-- `src/extract_coords.py`: Extracts CPT coordinates to CSV.
-- `src/extract_data.py`: Interprets CPTs, compresses *Ic* (soil behavior index) profiles to 32-pixel depth, outputs to `data/processed/`.
-- `src/create_schGAN_input_file.py`: Reads compressed *Ic* data, sections CPTs spatially, and generates input matrices in `data/inputs/` for SchemaGAN. Matrices use `0` for no data, *Ic* values at CPT locations.
+## Entry points (in `src/`, all argparse with `--help`)
+- `run_example.py`: bundled example (`example/`, cross-section cs_O62,7) → `res/example/`
+- `run_cross_section_plot.py`: step 1; cross-section plot and SchemaGAN input, written next to the profile CSV
+- `run_schemagan_generation.py`: step 2; SchemaGAN, mask and class figures (`--seed` for reproducibility)
+- `run_borehole_to_ic_profile.py`, `run_ensemble_borehole_to_ic_profile.py`, `run_batch_boreholes_to_ic.py`,
+  `run_pair_evaluation.py`, `extract_bro_xml_coords.py`, `find_cpt_borehole_pairs.py`
+- `download_schemagan_model.py`: downloads `data/models/schemaGAN.h5` from Zenodo
 
-## Key Conventions
-- All scripts are in `src/`. Data folders are at the project root.
-- File paths and parameters are set within each script (no central config).
-- Matrices for GAN training/testing are always generated in `data/inputs/`.
-- *Ic* profile compression is always to 32 pixels (see `extract_data.py`).
+## Key conventions
+- Python 3.10 only (TensorFlow 2.15 / Keras 2). Install with `pip install -r requirements.txt`.
+- GEOLib-Plus comes from a pinned commit of `Deltares/GEOLib-Plus` branch `feature/vow-schgan-lengkeek`
+  (Lengkeek 2024 interpretation). Do not switch to PyPI `d-geolib-plus`.
+- `data/`, `res/` and `models/` are local and gitignored. `example/` is tracked and mirrors the `data/` layout.
+- SchemaGAN matrices: 32 rows × 512 columns, Ic values, 0 = no data. Ic is normalised 0–4.3 → −1…1 for the model.
+- Fixed design decisions for cross-sections are listed in `src/modules/cross_section/README.md` §5.
+- No pytest suite. Validation scripts print `[PASS]/[FAIL]`: `src/modules/NEN_graph/verify_*.py`.
+- `src/main_processing.py` + `config.py`, `src/core/` and `src/archive/` are the legacy CPT-only pipeline,
+  with machine-specific paths.
 
-## Developer Workflows
-- **Setup:** Use Python 3.10, create a venv, install from `requirements.txt`.
-- **Run scripts in order:**
-  1. `extract_coords.py` → 2. `extract_data.py` → 3. `create_schGAN_input_file.py`
-- **Data folder hygiene:** Place new `.gef` files in `data/raw/` before running scripts. Remove or archive old processed data if re-running.
-- **No test suite or build system**: Manual script execution is the norm.
-
-## Integration & Dependencies
-- No external APIs or services; all processing is local.
-- Scripts expect standard Python scientific stack (see `requirements.txt`).
-- No custom CLI or entrypoint; run scripts directly.
-
-## Example Usage
-```bash
-# Activate environment
-.\.venv\Scripts\activate
-# Extract coordinates
-ython src/extract_coords.py
-# Interpret and compress CPTs
-python src/extract_data.py
-# Generate SchemaGAN input matrices
-python src/create_schGAN_input_file.py
-```
-
-## Reference Files
-- `src/extract_coords.py`, `src/extract_data.py`, `src/create_schGAN_input_file.py`: Main workflow scripts
-- `data/raw/`, `data/processed/`, `data/inputs/`: Data flow directories
-
----
-For questions about workflow or data conventions, see `README.md` for details.
+## Docs
+`README.md`, `src/modules/cross_section/README.md`, `src/modules/NEN_graph/README.md`, `handover_nen_to_ic/HANDOVER.md`.

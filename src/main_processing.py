@@ -27,9 +27,6 @@ sys.path.insert(0, str(Path(__file__).parent))
 # Import configuration
 import config
 
-# Add GEOLib-Plus path
-sys.path.append(config.GEOLIB_PLUS_PATH)
-
 # Import module functions
 from core.utils import setup_experiment
 from modules.visualization import create_custom_ic_colormap, trace

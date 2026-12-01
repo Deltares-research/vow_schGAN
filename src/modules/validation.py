@@ -36,8 +36,6 @@ os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
 import tensorflow as tf
 from tensorflow.keras.models import load_model
 
-# Add GEOLib-Plus path if needed
-sys.path.append(r"D:\GEOLib-Plus")
 
 # Import from project modules
 from modules.visualization import create_custom_ic_colormap

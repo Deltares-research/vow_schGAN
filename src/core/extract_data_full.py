@@ -22,8 +22,6 @@ except ImportError:
     sys.path.insert(0, str(Path(__file__).parent))
     from utils import read_files
 
-# Add your local GEOLib-Plus path
-sys.path.append(r"D:\GEOLib-Plus")
 
 from geolib_plus.gef_cpt import GefCpt
 from geolib_plus.robertson_cpt_interpretation import RobertsonCptInterpretation

@@ -7,8 +7,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 import config
 
-# Add your local GEOLib-Plus path
-sys.path.append(r"D:\GEOLib-Plus")
 
 import csv
 import os

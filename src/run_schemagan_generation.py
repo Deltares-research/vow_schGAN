@@ -6,7 +6,8 @@ Input (from `run_cross_section_plot.py`, in the cross-section folder):
 
 Steps:
     1. normalise Ic 0..4.3 -> -1..1 (same as the existing pipeline, core.utils.IC_normalization)
-    2. SchemaGAN prediction (one pass; the model contains no random seed dependence in inference)
+    2. SchemaGAN prediction (one pass). The generator keeps its Dropout layers active at inference
+       (pix2pix design), so every run gives a slightly different realization; use --seed to reproduce one.
     3. de-normalise back to Ic
     4. mask: keep a cell when its centre is at or below the ground surface (masked = empty / NaN)
 
@@ -18,8 +19,9 @@ Outputs (same folder):
                                          (modules/visualization.IC_SOIL_CLASSES: Robertson zones, all Ic < 2.05
                                          as sand, clay split at Ic 3.30 into 3a clay / 3b potential organic clay)
 
-Run from the repository root (NOT inside the sandbox; TensorFlow needs C:\\Users\\<you>\\.keras):
+Run from the repository root (TensorFlow needs write access to C:\\Users\\<you>\\.keras):
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "data\\cs\\cs_O62,7"
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "data\\cs\\cs_O62,7" --seed 42
 Redraw only the class figure from existing outputs (no TensorFlow needed):
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "data\\cs\\cs_O62,7" --classes-plot-only
 """
@@ -50,6 +52,8 @@ def _parse_args():
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help=f"SchemaGAN .h5 model (default {DEFAULT_MODEL}).")
     parser.add_argument("--classes-plot-only", action="store_true",
                         help="Skip the model; redraw only <stem>_schemagan_classes_output.png from the existing output CSVs.")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="Random seed for the generator's Dropout, for a reproducible realization. Default: random.")
     return parser.parse_args()
 
 
@@ -194,8 +198,11 @@ def main():
         sys.exit(f"Input matrix shape {input_m.shape} does not match the frame {(frame['n_rows'], frame['n_cols'])}")
 
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
-    from tensorflow.keras.models import load_model  # imported late: slow and only needed here
+    import tensorflow as tf  # imported late: slow and only needed here
+    from tensorflow.keras.models import load_model
 
+    if args.seed is not None:
+        tf.keras.utils.set_random_seed(args.seed)
     model = load_model(args.model, compile=False)
     x = 2.0 * (input_m / IC_NORMALISATION_MAX) - 1.0
     y = model.predict(x.reshape(1, frame["n_rows"], frame["n_cols"], 1), verbose=0)

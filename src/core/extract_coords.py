@@ -8,8 +8,6 @@
 import sys
 from pathlib import Path
 
-# Add your local GEOLib-Plus path
-sys.path.append(r"D:\GEOLib-Plus")
 
 import csv
 import re

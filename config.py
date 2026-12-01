@@ -36,7 +36,6 @@ BASE_PATH = Path(
 r"C:\VOW")
 
 # TODO: How to deal with this?
-GEOLIB_PLUS_PATH = r"D:\GEOLib-Plus"  # Path to GEOLib-Plus library (my local modified one)
 
 # Output directories
 RES_DIR = Path(BASE_PATH / "res")  # Base results directory
