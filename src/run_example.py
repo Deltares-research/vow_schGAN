@@ -1,16 +1,17 @@
 """
 Run the complete workflow on the bundled example (cross-section cs_O62,7).
 
-Inputs (public BRO data, tracked in git):
-    example/cs/cs_guide.csv                 one cross-section
-    example/cs/cs_O62,7/cs_O62,7_profile.csv
-    example/coords/example_coords.csv       RD coordinates of the 4 tests
-    example/cpts/                           1 CPT (.gef)
-    example/cpt_xml/                        the same CPT as BRO .xml (reference for the borehole comparison)
-    example/boreholes/                      3 boreholes (BRO .xml)
+Inputs (public BRO data, tracked in git; same layout as data/):
+    example/cs_guide.csv                    one cross-section
+    example/profiles/cs_O62,7_profile.csv
+    example/raw/coordinates.csv             RD coordinates of the 4 tests
+    example/raw/cpts/                       1 CPT (.gef)
+    example/raw/cpt_xml/                    the same CPT as BRO .xml (reference for the borehole comparison)
+    example/raw/boreholes/                  3 boreholes (BRO .xml)
+
+Outputs go to res/example/ (same layout as res/): borehole_ic/ and cross_sections/cs_O62,7/{1_input,2_schemagan}.
 
 Steps:
-    0. copy example/cs to res/example/cs (outputs never touch the tracked inputs)
     A. src/run_borehole_to_ic_profile.py   borehole -> synthetic Ic, compared with the nearby CPT
     1. src/run_cross_section_plot.py       borehole -> Ic, cross-section plot, SchemaGAN input
     2. src/run_schemagan_generation.py     SchemaGAN prediction + ground-surface mask
@@ -50,25 +51,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=42, help="SchemaGAN random seed (default 42, reproducible).")
     args = parser.parse_args(argv)
 
-    cs_out = args.output_dir / "cs"
+    cs_out = args.output_dir / "cross_sections"
     if cs_out.exists():
         shutil.rmtree(cs_out)
-    shutil.copytree(EXAMPLE_DIR / "cs", cs_out)
-    print(f"Example inputs copied to {cs_out}")
 
     run([
         str(REPO_ROOT / "src" / "run_borehole_to_ic_profile.py"),
-        "--cpt-xml", str(EXAMPLE_DIR / "cpt_xml" / "CPT000000061801.xml"),
-        "--borehole-xml", *[str(p) for p in sorted((EXAMPLE_DIR / "boreholes").glob("*.xml"))],
+        "--cpt-xml", str(EXAMPLE_DIR / "raw" / "cpt_xml" / "CPT000000061801.xml"),
+        "--borehole-xml", *[str(p) for p in sorted((EXAMPLE_DIR / "raw" / "boreholes").glob("*.xml"))],
         "--output-dir", str(args.output_dir / "borehole_ic"),
     ])
 
     run([
         str(REPO_ROOT / "src" / "run_cross_section_plot.py"),
-        "--cs-guide", str(cs_out / "cs_guide.csv"),
-        "--coords-dir", str(EXAMPLE_DIR / "coords"),
-        "--cpt-dir", str(EXAMPLE_DIR / "cpts"),
-        "--borehole-dir", str(EXAMPLE_DIR / "boreholes"),
+        "--data-root", str(EXAMPLE_DIR),
+        "--out-root", str(args.output_dir),
     ])
 
     cs_folder = cs_out / "cs_O62,7"
@@ -91,8 +88,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nDone. Results are in {args.output_dir}")
     for folder in (args.output_dir / "borehole_ic", cs_folder):
         print(f"  {folder.relative_to(args.output_dir)}{os.sep}")
-        for path in sorted(folder.iterdir()):
-            print(f"    {path.name}")
+        for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+            print(f"    {path.relative_to(folder)}")
     return 0
 
 

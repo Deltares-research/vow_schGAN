@@ -1,31 +1,39 @@
 """Entry point: plot cross-sections defined in the cross-section guide CSV.
 
 For each selected row of the guide (columns cs_id, cs_name, cs_profile,
-cpts_in_cs) this finds the profile CSV (searched under the guide's folder),
+cpts_in_cs) this finds the profile CSV (in <data-root>/profiles),
 places every listed test on the straight line from the profile's first to its
 last point, builds its Ic profile (real CPT: geolib_plus Ic; borehole "BHR...":
 synthetic Ic, seed 42), adds augmented copies near the line ends (see
 `modules/cross_section/cs_augment.py`: 5 m from the start, 10 m and 50 m from
-the end) and writes, next to the profile CSV:
+the end) and writes to <out-root>/cross_sections/<stem>/1_input/:
 
-    <profile stem>_cross_section.png   distance along the line vs elevation (m NAP), SchemaGAN frame drawn
-    <profile stem>_tests.csv           one row per test incl. copies (augmented, copy_of): position, offset, ground level, status
-    <profile stem>_ic_profiles.csv     every Ic sample: name, kind, distance_along_m, depth_m, elevation_m_nap, ic, augmented
-    <profile stem>_profile_filled.csv  only if the profile has missing elevations: the profile with gaps
-                                       filled by linear interpolation (elev_nap), original values in
-                                       elev_nap_raw and filled rows flagged in elev_filled
-    <profile stem>_schemagan_input.csv       the SchemaGAN input: 32 lines x 512 comma-separated values,
-                                             no header, no index; Ic or 0 (see cs_matrix.py for the rules)
-    <profile stem>_schemagan_input_info.txt  frame, rules, which test fills which column, row elevations
-    <profile stem>_schemagan_input.png       image of the matrix (white = 0)
+    <stem>_cross_section.png   distance along the line vs elevation (m NAP), SchemaGAN frame drawn
+    <stem>_tests.csv           one row per test incl. copies (augmented, copy_of): position, offset, ground level, status
+    <stem>_ic_profiles.csv     every Ic sample: name, kind, distance_along_m, depth_m, elevation_m_nap, ic, augmented
+    <stem>_profile.csv         copy of the ground profile (the outputs of this cross-section are self-contained)
+    <stem>_profile_filled.csv  only if the profile has missing elevations: the profile with gaps
+                               filled by linear interpolation (elev_nap), original values in
+                               elev_nap_raw and filled rows flagged in elev_filled
+    <stem>_schemagan_input.csv       the SchemaGAN input: 32 lines x 512 comma-separated values,
+                                     no header, no index; Ic or 0 (see cs_matrix.py for the rules)
+    <stem>_schemagan_input_info.txt  frame, rules, which test fills which column, row elevations
+    <stem>_schemagan_input.png       image of the matrix (white = 0)
+    <stem>_schemagan_frame.json      frame and the profile CSV used for the ground
 
-(<profile stem> drops a trailing "_profile", e.g. cs_O62,7_profile.csv -> cs_O62,7.)
+(<stem> is the profile name without a trailing "_profile", e.g. cs_O62,7_profile.csv -> cs_O62,7.)
 
-Run with (defaults point at the repository's data/ folder):
+Inputs (defaults; --data-root moves them all):
+    <data-root>/cs_guide.csv            <data-root>/profiles/            <data-root>/raw/coordinates.csv
+    <data-root>/raw/cpts/               <data-root>/raw/boreholes/
+Nothing is ever written under <data-root>.
+
+Run with (defaults: data-root = data/, out-root = res/):
     .venv/Scripts/python.exe src/run_cross_section_plot.py [--cs-id 1] [--cs-name "62,7"]
 """
 
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -45,19 +53,29 @@ from modules.cross_section.cs_data import (  # noqa: E402
 from modules.cross_section.cs_matrix import build_matrix, write_frame_json, write_matrix_csv, write_metadata  # noqa: E402
 from modules.cross_section.cs_plot import plot_cross_section, plot_matrix_preview  # noqa: E402
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+REPO_ROOT = Path(__file__).resolve().parents[1]
 STRAIGHTNESS_WARNING_M = 1.0
 
 
 def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--cs-guide", type=Path, default=DATA_DIR / "cs" / "cs_guide.csv", help="Cross-section guide CSV.")
+    parser.add_argument("--data-root", type=Path, default=REPO_ROOT / "data", help="Input root (default data/).")
+    parser.add_argument("--out-root", type=Path, default=REPO_ROOT / "res", help="Output root (default res/).")
+    parser.add_argument("--cs-guide", type=Path, default=None, help="Cross-section guide CSV (default <data-root>/cs_guide.csv).")
     parser.add_argument("--cs-id", action="append", help="Only this cs_id (repeatable). Default: all rows.")
     parser.add_argument("--cs-name", action="append", help="Only this cs_name (repeatable). Default: all rows.")
-    parser.add_argument("--coords-dir", type=Path, default=DATA_DIR / "coords", help="Folder with coordinate CSVs (name, x, y).")
-    parser.add_argument("--cpt-dir", type=Path, default=DATA_DIR / "cpts", help="Folder with CPT .gef/.xml files.")
-    parser.add_argument("--borehole-dir", type=Path, default=DATA_DIR / "boreholes", help="Folder with borehole BRO XMLs.")
-    return parser.parse_args()
+    parser.add_argument("--profiles-dir", type=Path, default=None, help="Folder with the ground profile CSVs (default <data-root>/profiles).")
+    parser.add_argument("--coords-dir", type=Path, default=None, help="Folder with coordinate CSVs (name, x, y) (default <data-root>/raw).")
+    parser.add_argument("--cpt-dir", type=Path, default=None, help="Folder with CPT .gef/.xml files (default <data-root>/raw/cpts).")
+    parser.add_argument("--borehole-dir", type=Path, default=None, help="Folder with borehole BRO XMLs (default <data-root>/raw/boreholes).")
+    args = parser.parse_args()
+    root = args.data_root
+    args.cs_guide = args.cs_guide or root / "cs_guide.csv"
+    args.profiles_dir = args.profiles_dir or root / "profiles"
+    args.coords_dir = args.coords_dir or root / "raw"
+    args.cpt_dir = args.cpt_dir or root / "raw" / "cpts"
+    args.borehole_dir = args.borehole_dir or root / "raw" / "boreholes"
+    return args
 
 
 def main():
@@ -76,7 +94,7 @@ def main():
 
     for row in guide.itertuples():
         print(f"\n=== cs_id {row.cs_id} '{row.cs_name}' ===")
-        profile_path = find_profile(args.cs_guide.parent, row.cs_profile)
+        profile_path = find_profile(args.profiles_dir, row.cs_profile)
         line = read_profile_line(profile_path)
         if line.max_deviation_m > STRAIGHTNESS_WARNING_M:
             print(f"WARNING: profile points deviate up to {line.max_deviation_m:.1f} m from the straight line A-B")
@@ -85,7 +103,9 @@ def main():
         tests, ic_profiles = collect_cross_section(names, line, coord_index, cpt_index, borehole_index)
 
         stem = profile_path.stem[: -len("_profile")] if profile_path.stem.endswith("_profile") else profile_path.stem
-        out_dir = profile_path.parent
+        out_dir = args.out_root / "cross_sections" / stem / "1_input"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(profile_path, out_dir / profile_path.name)
         if line.elevation_gaps:
             print("Ground elevation interpolated over gaps: "
                   + ", ".join(f"{s:.1f}-{e:.1f} m" for s, e in line.elevation_gaps))

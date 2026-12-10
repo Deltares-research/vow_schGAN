@@ -12,21 +12,32 @@ For a worked example with real data see `example\` and `src\run_example.py`.
 
 ## 1. Folder layout (one-time)
 
-Everything under `data\` is local input/output and is **not** tracked by git.
+Inputs live under `data\` (local, **never written to** by the scripts, not tracked by git).
+All outputs go to `res\` (regenerable, safe to delete). The bundled `example\` has the same
+layout as `data\` and writes to `res\example\`.
 
 ```
 vow_schGAN\
-  data\
-    cs\
-      cs_guide.csv                    master list of cross-sections (one row each)
-      cs_O62,7\                       one folder per cross-section (any name)
-        cs_O62,7_profile.csv          the profile line of that cross-section
-    coords\                           coordinate CSVs (name, x, y) for all tests
-    cpts\                             CPT files (.gef or BRO .xml), subfolders allowed
-    boreholes\                        borehole BRO .xml files (BHR...)
+  data\                               INPUT (read-only for the scripts)
+    cs_guide.csv                      master list of cross-sections (one row each)
+    profiles\                         one profile line per cross-section: <name>_profile.csv
+    raw\
+      coordinates.csv                 name, x, y of all tests (any other CSV with those columns in raw\ is also read)
+      cpts\                           CPT files (.gef or BRO .xml), subfolders allowed
+      boreholes\                      borehole BRO .xml files (BHR...)
     models\
       schemaGAN.h5                    the trained SchemaGAN model (src\download_schemagan_model.py)
+    reference\                        files kept for comparison (e.g. old D-Stability models)
+    _archive\                         superseded input, safe to delete
+  res\                                OUTPUT
+    cross_sections\<stem>\
+      1_input\                        step 1: plots, tests, Ic profiles, SchemaGAN input, frame json, profile copy
+      2_schemagan\                    step 2: raw and masked output, figures
+      3_layers\                       soil-layer polygons / D-Stability model (d_series_parser, optional)
+    borehole_ic\, NEN_graph\          other scripts
 ```
+
+To override the roots: `--data-root` / `--out-root` of `run_cross_section_plot.py`.
 
 ---
 
@@ -34,8 +45,7 @@ vow_schGAN\
 
 ### 2a. Profile CSV
 
-Put the profile in its own folder under `data\cs\`, e.g.
-`data\cs\cs_O63,5\cs_O63,5_profile.csv`.
+Put the profile in `data\profiles\`, e.g. `data\profiles\cs_O63,5_profile.csv`.
 
 ```
 dist,x,y,elev_NAP
@@ -50,7 +60,7 @@ dist,x,y,elev_NAP
 - `elev_NAP`: ground level in m NAP (required for the ground line and the mask).
   Empty values are allowed: gaps are filled by straight-line interpolation.
 - `dist`: distance along the line (optional; computed from x/y if missing).
-- The file name must be unique within `data\cs\` (it is found by name).
+- The file name must be unique within `data\profiles\` (it is found by name).
 - Column names are not case-sensitive; `,` or `;` as separator both work.
 
 ### 2b. Row in `cs_guide.csv`
@@ -64,16 +74,16 @@ cs_id,cs_name,cs_profile,cpts_in_cs
 - `cs_profile`: file name of the profile CSV (just the name, not the path).
 - `cpts_in_cs`: the tests, comma-separated **inside quotes**.
   - Names starting with `BHR` are boreholes (converted to Ic, see §4).
-  - All other names are CPTs (`.gef` or `.xml` in `data\cpts\`).
+  - All other names are CPTs (`.gef` or `.xml` in `data\raw\cpts\`).
   - A name may be the full file name without extension (`CPT000000061801_IMBRO_A`)
     or just the BRO id (`CPT000000061801`).
 
 ### 2c. Coordinates and files
 
 Every test name must be:
-- in one of the coordinate CSVs in `data\coords\` (columns `name, x, y`, any CSV
-  there is read), and
-- present as a file in `data\cpts\` (CPT) or `data\boreholes\` (borehole).
+- in `data\raw\coordinates.csv` (columns `name, x, y`; any other CSV in `data\raw\` with
+  those columns is read too), and
+- present as a file in `data\raw\cpts\` (CPT) or `data\raw\boreholes\` (borehole).
 
 Missing ones are not fatal: they are reported (see §6) and left out of the cross-section.
 
@@ -89,10 +99,11 @@ Missing ones are not fatal: they are reported (see §6) and left out of the cros
 - `--cs-id` / `--cs-name` can be repeated to select several rows.
 - Takes about half a minute per cross-section.
 
-Outputs, written next to the profile CSV (`<stem>` = profile file name without `_profile`):
+Outputs, written to `res\cross_sections\<stem>\1_input\` (`<stem>` = profile file name without `_profile`):
 
 | File | Content |
 |---|---|
+| `<stem>_profile.csv` | copy of the input profile (keeps the output folder self-contained) |
 | `<stem>_cross_section.png` | tests along the line, distance vs m NAP, ground line, design bottom, SchemaGAN frame, augmented copies |
 | `<stem>_tests.csv` | one row per test incl. copies: position, offset, ground level, `status` |
 | `<stem>_ic_profiles.csv` | all Ic values per test (incl. copies) |
@@ -113,17 +124,18 @@ Outputs, written next to the profile CSV (`<stem>` = profile file name without `
 ## 4. Step 2 – run SchemaGAN and mask
 
 ```powershell
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "data\cs\cs_O63,5"
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5"
 ```
 
-`--cs-folder` is the folder containing `<stem>_schemagan_input.csv`. Always run
+`--cs-folder` is the cross-section output folder; the script reads its `1_input\` and
+writes `2_schemagan\`. Always run
 step 1 first (step 2 reads the frame file step 1 writes).
 
 The SchemaGAN generator keeps its Dropout layers active during prediction, so each run
 gives a slightly different realization. Add `--seed 42` (any integer) to get a
 reproducible result.
 
-Outputs in the same folder (overwritten on every run):
+Outputs in `2_schemagan\` (overwritten on every run):
 
 | File | Content |
 |---|---|
@@ -141,15 +153,15 @@ The three `WARNING:tensorflow: ... is deprecated` lines are harmless.
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_cross_section_plot.py
-Get-ChildItem data\cs -Recurse -Filter *_schemagan_input.csv | ForEach-Object {
-    .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder $_.DirectoryName
+Get-ChildItem res\cross_sections -Recurse -Filter *_schemagan_input.csv | ForEach-Object {
+    .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder $_.Directory.Parent.FullName
 }
 ```
 
 ### Redraw only the class figure (no TensorFlow needed)
 
 ```powershell
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "data\cs\cs_O63,5" --classes-plot-only
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --classes-plot-only
 ```
 
 ---
@@ -182,8 +194,8 @@ All files are in `src\modules\cross_section\` unless another path is given.
 
 | Message / symptom | Meaning | What to do |
 |---|---|---|
-| `status = no_coordinates` in `_tests.csv` | name not found in `data\coords\*.csv` | add it to a coordinate CSV or fix the spelling in the guide |
-| `status = file_not_found` | no matching `.gef`/`.xml` in `data\cpts` / `data\boreholes` | copy the file there |
+| `status = no_coordinates` in `_tests.csv` | name not found in `data\raw\coordinates.csv` | add it there or fix the spelling in the guide |
+| `status = file_not_found` | no matching `.gef`/`.xml` in `data\raw\cpts` / `data\raw\boreholes` | copy the file there |
 | `status = error` | the test could not be read; the reason is in the `note` column | check the file |
 | `profile file ... not found` / `found more than once` | `cs_profile` name wrong, or the same file name exists in two folders | fix the name / make it unique |
 | `WARNING: profile points deviate up to ... m` | the profile is not a straight line | check the profile; tests are still projected on A–B |

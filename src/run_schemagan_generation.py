@@ -1,8 +1,9 @@
 """Run SchemaGAN on a cross-section input matrix and mask the result above the ground surface.
 
-Input (from `run_cross_section_plot.py`, in the cross-section folder):
+Input (from `run_cross_section_plot.py`), in <cs-folder>\\1_input\\:
     <stem>_schemagan_input.csv    32 x 512 matrix, Ic or 0
     <stem>_schemagan_frame.json   frame (top/bottom/cell size) and the profile CSV used for the ground
+    (<cs-folder> = <out-root>\\cross_sections\\<stem>, e.g. res\\cross_sections\\cs_O62,7)
 
 Steps:
     1. normalise Ic 0..4.3 -> -1..1 (same as the existing pipeline, core.utils.IC_normalization)
@@ -11,7 +12,7 @@ Steps:
     3. de-normalise back to Ic
     4. mask: keep a cell when its centre is at or below the ground surface (masked = empty / NaN)
 
-Outputs (same folder):
+Outputs in <cs-folder>\\2_schemagan\\:
     <stem>_schemagan_output_raw.csv      32 x 512 Ic straight from the model (no mask)
     <stem>_schemagan_output_masked.csv   32 x 512 Ic, empty fields above the ground surface
     <stem>_schemagan_output.png          input | raw output | masked output, plus the masked result in m NAP
@@ -20,10 +21,10 @@ Outputs (same folder):
                                          as sand, clay split at Ic 3.30 into 3a clay / 3b potential organic clay)
 
 Run from the repository root (TensorFlow needs write access to C:\\Users\\<you>\\.keras):
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "data\\cs\\cs_O62,7"
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "data\\cs\\cs_O62,7" --seed 42
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7"
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --seed 42
 Redraw only the class figure from existing outputs (no TensorFlow needed):
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "data\\cs\\cs_O62,7" --classes-plot-only
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --classes-plot-only
 """
 
 import argparse
@@ -48,7 +49,8 @@ IC_NORMALISATION_MAX = 4.3  # must match core.utils.IC_normalization / reverse_I
 
 def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--cs-folder", type=Path, required=True, help="Cross-section folder, e.g. data\\cs\\cs_O62,7")
+    parser.add_argument("--cs-folder", type=Path, required=True,
+                        help="Cross-section output folder, e.g. res\\cross_sections\\cs_O62,7")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help=f"SchemaGAN .h5 model (default {DEFAULT_MODEL}).")
     parser.add_argument("--classes-plot-only", action="store_true",
                         help="Skip the model; redraw only <stem>_schemagan_classes_output.png from the existing output CSVs.")
@@ -175,17 +177,19 @@ def plot_classes(raw, masked, frame, ground, title, path):
 
 def main():
     args = _parse_args()
-    folder = args.cs_folder
+    cs_folder = args.cs_folder
+    folder = cs_folder / "1_input"
+    out_folder = cs_folder / "2_schemagan"
     input_csv = find_one(folder, "*_schemagan_input.csv")
     frame_json = find_one(folder, "*_schemagan_frame.json")
     stem = input_csv.name[: -len("_schemagan_input.csv")]
     frame = read_frame(frame_json)
 
     if args.classes_plot_only:
-        raw = np.genfromtxt(folder / f"{stem}_schemagan_output_raw.csv", delimiter=",")
-        masked = np.genfromtxt(folder / f"{stem}_schemagan_output_masked.csv", delimiter=",")
+        raw = np.genfromtxt(out_folder / f"{stem}_schemagan_output_raw.csv", delimiter=",")
+        masked = np.genfromtxt(out_folder / f"{stem}_schemagan_output_masked.csv", delimiter=",")
         ground = ground_at_columns(folder / frame["profile_csv"], frame)
-        out = folder / f"{stem}_schemagan_classes_output.png"
+        out = out_folder / f"{stem}_schemagan_classes_output.png"
         plot_classes(raw, masked, frame, ground, f"SchemaGAN generation - {stem} - Ic classes", out)
         print(f"Written: {out}")
         return
@@ -212,19 +216,20 @@ def main():
     keep = surface_mask(frame, ground)
     masked = apply_mask(raw, keep)
 
-    write_matrix(raw, folder / f"{stem}_schemagan_output_raw.csv")
-    write_matrix(masked, folder / f"{stem}_schemagan_output_masked.csv")
+    out_folder.mkdir(parents=True, exist_ok=True)
+    write_matrix(raw, out_folder / f"{stem}_schemagan_output_raw.csv")
+    write_matrix(masked, out_folder / f"{stem}_schemagan_output_masked.csv")
     plot_result(input_m, raw, masked, frame, ground, f"SchemaGAN generation - {stem}",
-                folder / f"{stem}_schemagan_output.png")
+                out_folder / f"{stem}_schemagan_output.png")
     plot_classes(raw, masked, frame, ground, f"SchemaGAN generation - {stem} - Ic classes",
-                 folder / f"{stem}_schemagan_classes_output.png")
+                 out_folder / f"{stem}_schemagan_classes_output.png")
 
     data = input_m != 0
     diff = np.abs(raw[data] - input_m[data])
     print(f"Model: {args.model}")
     print(f"Output Ic range: {raw.min():.3f} - {raw.max():.3f}; masked cells: {int((~keep).sum())} of {keep.size}")
     print(f"At the input data cells: mean |output - input| = {diff.mean():.3f}, max = {diff.max():.3f}")
-    print(f"Outputs written to: {folder}")
+    print(f"Outputs written to: {out_folder}")
 
 
 if __name__ == "__main__":

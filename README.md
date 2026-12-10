@@ -62,8 +62,8 @@ This takes about a minute. It runs:
 | Step | Script | Output in `res\example\` |
 |---|---|---|
 | A | `run_borehole_to_ic_profile.py`: nearest borehole → synthetic Ic, compared with the CPT | `borehole_ic\BHR000000397320_CPT000000061801\` |
-| 1 | `run_cross_section_plot.py`: tests along the line, SchemaGAN input | `cs\cs_O62,7\*_cross_section.png`, `*_schemagan_input.csv/png`, … |
-| 2 | `run_schemagan_generation.py`: SchemaGAN, ground-surface mask, class plot | `cs\cs_O62,7\*_schemagan_output*.png/csv`, `*_classes_output.png` |
+| 1 | `run_cross_section_plot.py`: tests along the line, SchemaGAN input | `cross_sections\cs_O62,7\1_input\*_cross_section.png`, `*_schemagan_input.csv/png`, … |
+| 2 | `run_schemagan_generation.py`: SchemaGAN, ground-surface mask, class plot | `cross_sections\cs_O62,7\2_schemagan\*_schemagan_output*.png/csv`, `*_classes_output.png` |
 
 - Use `--skip-schemagan` to run without the model or TensorFlow.
 - Without the model, step 2 is skipped with a message.
@@ -87,33 +87,37 @@ reproducible. Without `--seed`, `run_schemagan_generation.py` gives a new realiz
 Follow the step-by-step guide in
 [src/modules/cross_section/README.md](src/modules/cross_section/README.md).
 
-Put your data under `data\` (local only, not tracked by git):
+Inputs go under `data\` (never written to by the scripts), outputs appear under `res\`
+(both local only, not tracked by git):
 
 ```
-data\
-  cs\cs_guide.csv              one row per cross-section: id, name, profile file, tests
-  cs\<name>\<name>_profile.csv profile line (dist, x, y, elev_NAP)
-  coords\*.csv                 name, x, y of every CPT / borehole
-  cpts\                        CPT .gef or BRO .xml
-  boreholes\                   BRO borehole .xml (BHR...)
-  models\schemaGAN.h5          downloaded model
+data\                              INPUT
+  cs_guide.csv                     one row per cross-section: id, name, profile file, tests
+  profiles\<name>_profile.csv      profile line (dist, x, y, elev_NAP)
+  raw\coordinates.csv              name, x, y of every CPT / borehole
+  raw\cpts\                        CPT .gef or BRO .xml
+  raw\boreholes\                   BRO borehole .xml (BHR...)
+  models\schemaGAN.h5              downloaded model
+res\cross_sections\<name>\         OUTPUT
+  1_input\  2_schemagan\  3_layers\
 ```
 
 Then run:
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_cross_section_plot.py --cs-id 1
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "data\cs\cs_O62,7"
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7"
 ```
 
-The example folder has exactly this layout, so you can use it as a template.
+The example folder has exactly the input layout, so you can use it as a template
+(`--data-root example --out-root res\example`).
 
 ### Other entry points (all in `src\`, all with `--help`)
 
 | Script | Purpose |
 |---|---|
 | `run_cross_section_plot.py` | cross-section plot and SchemaGAN input for the rows of a cross-section guide |
-| `run_schemagan_generation.py` | SchemaGAN + mask + class figure for one cross-section folder (`--seed`, `--classes-plot-only`) |
+| `run_schemagan_generation.py` | SchemaGAN + mask + class figure for one cross-section output folder (`--seed`, `--classes-plot-only`) |
 | `run_borehole_to_ic_profile.py` | one borehole → synthetic Ic, compared with a CPT |
 | `run_ensemble_borehole_to_ic_profile.py` | N-realization ensemble for a borehole/CPT pair |
 | `run_batch_boreholes_to_ic.py` | every borehole XML in a folder → Ic profiles |
