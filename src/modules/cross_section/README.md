@@ -1,7 +1,7 @@
 # Cross-sections → SchemaGAN: step-by-step guide
 
 How to turn a cross-section (a profile line + nearby CPTs and boreholes) into a
-SchemaGAN input matrix, run SchemaGAN, and mask the result at the ground surface.
+SchemaGAN input matrix, fill it with SchemaGAN (or TabPFN), and mask the result at the ground surface.
 This reproduces exactly what was done for `cs_O62,7`. All design decisions are
 fixed in the code, so every cross-section is processed the same way.
 
@@ -32,7 +32,8 @@ vow_schGAN\
   res\                                OUTPUT
     cross_sections\<stem>\
       1_input\                        step 1: plots, tests, Ic profiles, SchemaGAN input, frame json, profile copy
-      2_schemagan\                    step 2: raw and masked output, figures
+      2_schemagan\                    step 2 with SchemaGAN: raw and masked output, figures
+      2_tabpfn\                       step 2 with TabPFN: same files, prefixed tabpfn
       3_layers\                       soil-layer polygons / D-Stability model (d_series_parser, optional)
     borehole_ic\, NEN_graph\          other scripts
 ```
@@ -127,33 +128,62 @@ Outputs, written to `res\cross_sections\<stem>\1_input\` (`<stem>` = profile fil
 
 ---
 
-## 4. Step 2 – run SchemaGAN and mask
+## 4. Step 2 – fill the matrix (SchemaGAN or TabPFN) and mask
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5"
 ```
 
 `--cs-folder` is the cross-section output folder; the script reads its `1_input\` and
-writes `2_schemagan\`. Always run
+writes `2_<method>\`. Always run
 step 1 first (step 2 reads the frame file step 1 writes).
+
+`--method` chooses how the empty cells are filled:
+
+| `--method` | What it does | Output folder |
+|---|---|---|
+| `schemagan` (default) | SchemaGAN prediction (§4a) | `2_schemagan\` |
+| `tabpfn` | TabPFN regression on cell position (§4b) | `2_tabpfn\` |
+| `schemagan tabpfn` | both, one after the other, on the same input and with the same `--seed` | both folders |
+
+Outputs in `2_<method>\` (overwritten on every run), `<method>` = `schemagan` or `tabpfn`:
+
+| File | Content |
+|---|---|
+| `<stem>_<method>_output_raw.csv` | 32 × 512 Ic straight from the method |
+| `<stem>_<method>_output_masked.csv` | same, cells above the ground surface empty |
+| `<stem>_<method>_output.png` | input / raw / masked / masked in m NAP (viridis colours) |
+| `<stem>_<method>_classes_output.png` | raw and masked result in the six soil classes |
+
+The terminal prints, per method, the output Ic range, the number of masked cells and how well the
+output reproduces the input at the test columns.
+
+### 4a. SchemaGAN
 
 The SchemaGAN generator keeps its Dropout layers active during prediction, so each run
 gives a slightly different realization. Add `--seed 42` (any integer) to get a
 reproducible result.
 
-Outputs in `2_schemagan\` (overwritten on every run):
-
-| File | Content |
-|---|---|
-| `<stem>_schemagan_output_raw.csv` | 32 × 512 Ic straight from SchemaGAN |
-| `<stem>_schemagan_output_masked.csv` | same, cells above the ground surface empty |
-| `<stem>_schemagan_output.png` | input / raw / masked / masked in m NAP (viridis colours) |
-| `<stem>_schemagan_classes_output.png` | raw and masked result in the six soil classes |
-
-The terminal prints the output Ic range, the number of masked cells and how well the
-output reproduces the input at the test columns (mean difference should be ≈ 0.02).
-
+The mean difference from the input at the test columns should be ≈ 0.02.
 The three `WARNING:tensorflow: ... is deprecated` lines are harmless.
+
+### 4b. TabPFN
+
+```powershell
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --method tabpfn
+```
+
+TabPFN fills the same 32 × 512 input matrix as SchemaGAN:
+
+- Each cell is described by its column index and row index; the target is its Ic.
+- TabPFN is fitted on the known cells (Ic ≠ 0) and predicts the empty cells (Ic = 0).
+- The known cells keep their input value, so the mean difference at the test columns is 0.
+- All known cells are training data, including the augmented copies and the top-fill rows (§5).
+- `--seed` is passed to TabPFN as `random_state`; the same seed gives the same result.
+
+The first run downloads the TabPFN weights after a one-time licence acceptance; see
+"TabPFN model" in the [main README](../../../README.md). On a CPU, one cross-section takes a
+few minutes (about 5 min on a 24-core machine); on a GPU about 30 s.
 
 ### All cross-sections at once
 
@@ -164,11 +194,16 @@ Get-ChildItem res\cross_sections -Recurse -Filter *_schemagan_input.csv | ForEac
 }
 ```
 
-### Redraw only the class figure (no TensorFlow needed)
+Add `--method tabpfn` or `--method schemagan tabpfn` to the second command to use TabPFN.
+
+### Redraw only the class figure (no model needed)
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --classes-plot-only
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --classes-plot-only --method schemagan tabpfn
 ```
+
+This reads the existing output CSVs of each given method (default `schemagan`).
 
 ---
 
@@ -188,7 +223,9 @@ Get-ChildItem res\cross_sections -Recurse -Filter *_schemagan_input.csv | ForEac
 | Column | `floor(distance / column width)`; one test per column: real CPT > borehole > copy; ties (e.g. two CPTs) go to the test filling more rows, then more measurements, then nearest the column centre | `cs_matrix.build_matrix` |
 | Row value | Median of the Ic samples in the row, only if the test covers ≥ 50 % of the row; else 0 | `cs_matrix.MIN_ROW_COVERAGE`, `column_values` |
 | Top fill | Rows above a column's first value get that first value (prevents SchemaGAN edge effect) | `cs_matrix.build_matrix` |
-| Normalisation | Ic 0–4.3 → −1…1 before the model, back after | `run_schemagan_generation.IC_NORMALISATION_MAX` |
+| Normalisation (SchemaGAN) | Ic 0–4.3 → −1…1 before the model, back after | `run_schemagan_generation.IC_NORMALISATION_MAX` |
+| TabPFN features | Column index and row index of each cell; target Ic | `run_schemagan_generation.generate_tabpfn` |
+| TabPFN training cells | All cells with Ic ≠ 0, including augmented copies and top fill; these cells keep their input value | `run_schemagan_generation.generate_tabpfn` |
 | Mask | Keep a cell if its centre is at or below the ground at the column centre | `cs_mask.surface_mask` |
 | Soil classes | 6 sand (< 2.05), 5 sand mixtures (2.05–2.60), 4 silt mixtures (2.60–2.95), 3a clay (2.95–3.30), 3b organic clay (3.30–3.60), 2 peat (≥ 3.60) | `modules/visualization.py`, `IC_SOIL_CLASSES` |
 
@@ -208,5 +245,6 @@ All files are in `src\modules\cross_section\` unless another path is given.
 | `could not write ...png ... is it open in another program?` | the PNG is open in a viewer | close it and rerun |
 | `Expected exactly one '*_schemagan_input.csv'` in step 2 | step 1 was not run for that folder | run step 1 first |
 | `PermissionError ... .keras\keras.json` | TensorFlow cannot write to `C:\Users\<you>\.keras` (e.g. run inside a sandboxed tool) | run it in a normal terminal |
-| `Model not found` | `data\models\schemaGAN.h5` missing | run `src\download_schemagan_model.py` or pass `--model` |
+| `Model not found` | `data\models\schemaGAN.h5` missing (checked whenever `schemagan` is in `--method`, before any method runs) | run `src\download_schemagan_model.py` or pass `--model` |
+| `TabPFN requires a one-time license acceptance` | the TabPFN licence was not accepted yet, or no browser could be opened | accept it as described under "TabPFN model" in the [main README](../../../README.md), or set `TABPFN_TOKEN` |
 | Many `WARNING:root:Key ... is not defined in the gef file` | normal geolib_plus messages for GEF files | ignore |
