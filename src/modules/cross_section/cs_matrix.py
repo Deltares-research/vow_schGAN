@@ -1,4 +1,4 @@
-"""Convert a cross-section into the 512 x 32 SchemaGAN input matrix.
+﻿"""Convert a cross-section into the 512 x 32 SchemaGAN input matrix.
 
 The matrix covers the SchemaGAN frame (`cs_data.SchemaganFrame`): columns run
 from the start to the end of the profile line, rows from the frame top (row 0)
@@ -175,7 +175,7 @@ def write_metadata(path: Path, cs_label: str, frame, assignments: pd.DataFrame, 
         "Frame",
         f"  columns: distance along the line {frame.left_m:.3f} - {frame.right_m:.3f} m, "
         f"column width {frame.col_width_m:.4f} m; column j covers [left + j*width, left + (j+1)*width)",
-        f"  rows:    elevation {frame.top_m_nap:.3f} m NAP (top of row 0, highest test ground: {frame.top_source}) "
+        f"  rows:    elevation {frame.top_m_nap:.3f} m NAP (top of row 0, highest ground: {frame.top_source}) "
         f"to {frame.bottom_m_nap:.3f} m NAP (bottom of row {frame.n_rows - 1}), row height {frame.row_height_m:.4f} m; "
         "row i covers (top - (i+1)*height, top - i*height]",
         "",

@@ -28,6 +28,11 @@ distances come from --augment-left / --augment-right / --no-augment, else from t
 augment_left_m / augment_right_m ("2;5;8" = three copies, empty cell = none), else the defaults
 (5 m from A; 10 m and 50 m from B).
 
+Windows (long lines with many tests, see modules/cross_section/cs_split.py): with --window-size N (or guide
+column window_size) the tests are cut into overlapping windows of up to N tests (--window-overlap, default 2;
+--window-margin-m). All windows share one folder; files get a suffix: <stem>_1of2_*, <stem>_2of2_*. The profile
+is cropped to each window, despiked and thinned (<stem>_<i>of<k>_profile.csv). No augmentation for windows.
+
 Inputs (defaults; --data-root moves them all):
     <data-root>/cs_guide.csv            <data-root>/profiles/            <data-root>/raw/coordinates.csv
     <data-root>/raw/cpts/               <data-root>/raw/boreholes/
@@ -40,6 +45,7 @@ Run with (defaults: data-root = data/, out-root = res/):
 import argparse
 import shutil
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib
@@ -59,6 +65,9 @@ from modules.cross_section.cs_data import (  # noqa: E402
 )
 from modules.cross_section.cs_matrix import build_matrix, write_frame_json, write_matrix_csv, write_metadata  # noqa: E402
 from modules.cross_section.cs_plot import plot_cross_section, plot_matrix_preview  # noqa: E402
+from modules.cross_section.cs_split import (  # noqa: E402
+    DEFAULT_WINDOW_OVERLAP, clean_profile, parse_optional_number, window_bounds, window_label, window_ranges,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STRAIGHTNESS_WARNING_M = 1.0
@@ -78,6 +87,15 @@ def _parse_args():
                         help="Copies at these distances (m) back from the end B, e.g. 10 50; no value = none. "
                              "Overrides the guide column augment_right_m.")
     parser.add_argument("--no-augment", action="store_true", help="No augmented copies at all.")
+    parser.add_argument("--window-size", type=int, default=None, metavar="N",
+                        help="Split a section with more than N tests into overlapping windows of N tests. "
+                             "Overrides the guide column window_size (empty = no splitting).")
+    parser.add_argument("--window-overlap", type=int, default=None, metavar="K",
+                        help=f"Minimum number of tests shared by neighbouring windows (default {DEFAULT_WINDOW_OVERLAP}; "
+                             "guide column window_overlap).")
+    parser.add_argument("--window-margin-m", type=float, default=None, metavar="M",
+                        help="Margin (m) around the first and last test of a window (default half the median test spacing; "
+                             "guide column window_margin_m).")
     parser.add_argument("--profiles-dir", type=Path, default=None, help="Folder with the ground profile CSVs (default <data-root>/profiles).")
     parser.add_argument("--coords-dir", type=Path, default=None, help="Folder with coordinate CSVs (name, x, y) (default <data-root>/raw).")
     parser.add_argument("--cpt-dir", type=Path, default=None, help="Folder with CPT .gef/.xml files (default <data-root>/raw/cpts).")
@@ -105,6 +123,108 @@ def _augmentation_distances(args, guide, row):
     return left, right
 
 
+def _setting(args_value, guide, row, column):
+    """Command-line value if given, else the guide cell (None when the column is missing or empty)."""
+    if args_value is not None:
+        return args_value
+    return parse_optional_number(getattr(row, column, None)) if column in guide.columns else None
+
+
+def _windows(args, guide, row, line, tests):
+    """[None] for one normal section, or one dict (names, left, right) per window of a long section."""
+    size = _setting(args.window_size, guide, row, "window_size")
+    if size is None:
+        return [None]
+    overlap = _setting(args.window_overlap, guide, row, "window_overlap")
+    overlap = DEFAULT_WINDOW_OVERLAP if overlap is None else overlap
+    margin = _setting(args.window_margin_m, guide, row, "window_margin_m")
+    placed = tests[(tests["status"] == "ok") & tests["distance_along_m"].notna()]  # already sorted along the line
+    ranges = window_ranges(len(placed), int(size), int(overlap))
+    if len(ranges) == 1:
+        print(f"{len(placed)} tests (window_size {int(size)}): no splitting needed.")
+        return [None]
+    windows = []
+    for first, last in ranges:
+        sub = placed.iloc[first:last + 1]
+        left, right = window_bounds(sub["distance_along_m"].to_numpy(), line.length_m, margin)
+        windows.append({"names": list(sub["name"]), "left": left, "right": right})
+    print(f"{len(placed)} tests split into {len(windows)} windows of up to {int(size)} (overlap {int(overlap)}): "
+          + "; ".join(f"tests {f + 1}-{l + 1} ({w['left']:.0f}-{w['right']:.0f} m)" for (f, l), w in zip(ranges, windows)))
+    return windows
+
+
+def _write_section(args, guide, row, line, tests, ic_profiles, profile_path, stem, label, window):
+    """Frame, augmentation, figures and SchemaGAN input files for one section (the whole line or one window)."""
+    section_stem = f"{stem}_{label}" if window else stem
+    title_part = f" - window {label.replace('of', ' of ')}" if window else ""
+    if window:
+        print(f"\n--- window {label}: {window['left']:.1f}-{window['right']:.1f} m along the line ---")
+
+    # Output folder (inputs are never written to); the profile used is written here so the folder is self-contained
+    out_dir = args.out_root / "cross_sections" / stem / "1_input"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if window:
+        keep = tests["name"].isin(window["names"]) | (tests["status"] != "ok")
+        tests = tests[keep].reset_index(drop=True)
+        tests["number"] = range(1, len(tests) + 1)
+        ic_profiles = ic_profiles[ic_profiles["name"].isin(tests["name"])]
+        cleaned = clean_profile(line.profile, window["left"], window["right"])
+        profile_name = f"{section_stem}_profile.csv"
+        cleaned.rename(columns={"elev_nap": "elev_NAP"}).to_csv(out_dir / profile_name, index=False)
+        plot_line = replace(line, profile=cleaned, elevation_gaps=[])
+        left_m, right_m = (), ()  # no augmentation on a window
+        bounds = (window["left"], window["right"])
+    else:
+        profile_name = profile_path.name
+        shutil.copy2(profile_path, out_dir / profile_name)
+        if line.elevation_gaps:
+            print("Ground elevation interpolated over gaps: "
+                  + ", ".join(f"{s:.1f}-{e:.1f} m" for s, e in line.elevation_gaps))
+            line.profile.to_csv(out_dir / f"{stem}_profile_filled.csv", index=False)
+            profile_name = f"{stem}_profile_filled.csv"
+        plot_line = line
+        # Distances: command line > guide columns (empty cell = none) > defaults
+        left_m, right_m = _augmentation_distances(args, guide, row)
+        bounds = (0.0, None)
+
+    # SchemaGAN frame (32 x 512 grid), then add copies of tests near the line ends
+    frame = schemagan_frame(line, tests, *bounds, profile=plot_line.profile)
+    tests, ic_profiles = augment_cross_section(tests, ic_profiles, line, frame.col_width_m, left_m, right_m)
+    occupied = occupied_columns(tests, frame)
+    tests.to_csv(out_dir / f"{section_stem}_tests.csv", index=False)
+    if len(ic_profiles):
+        ic_profiles.to_csv(out_dir / f"{section_stem}_ic_profiles.csv", index=False)
+    print(f"SchemaGAN frame {frame.n_cols} x {frame.n_rows}: x {frame.left_m:.1f}-{frame.right_m:.1f} m, "
+          f"top {frame.top_m_nap:.2f} m NAP ({frame.top_source}), bottom {frame.bottom_m_nap:g} m NAP, "
+          f"cell {frame.col_width_m:.3f} x {frame.row_height_m:.3f} m, occupied columns {occupied}")
+
+    # Cross-section figure (tests along the line, frame, augmented copies)
+    fig = plot_cross_section(plot_line, tests, ic_profiles,
+                             title=f"Cross-section {row.cs_name} (cs_id {row.cs_id}){title_part} - "
+                                   f"{int((~tests['augmented']).sum())} tests + {int(tests['augmented'].sum())} augmented copies",
+                             output_path=out_dir / f"{section_stem}_cross_section.png", frame=frame, occupied=occupied)
+    plt.close(fig)
+
+    # SchemaGAN input matrix (one column per test, 0 = no data) plus the files step 2 needs
+    matrix, assignments = build_matrix(tests, ic_profiles, frame)
+    matrix_file = out_dir / f"{section_stem}_schemagan_input.csv"
+    write_matrix_csv(matrix, matrix_file)
+    write_metadata(out_dir / f"{section_stem}_schemagan_input_info.txt",
+                   f"{row.cs_name} (cs_id {row.cs_id}){title_part}", frame, assignments, matrix, matrix_file.name)
+    # The frame json records which profile csv step 2 must use for the ground-surface mask
+    write_frame_json(out_dir / f"{section_stem}_schemagan_frame.json", frame, assignments, profile_filled=profile_name)
+    fig = plot_matrix_preview(matrix, frame, assignments,
+                              title=f"SchemaGAN input {frame.n_cols} x {frame.n_rows} - cross-section {row.cs_name}{title_part}",
+                              output_path=out_dir / f"{section_stem}_schemagan_input.png")
+    plt.close(fig)
+    dropped = assignments[~assignments["used"]]
+    print(f"SchemaGAN matrix: {matrix.shape[0]} x {matrix.shape[1]}, {int((matrix != 0).any(axis=0).sum())} columns "
+          f"with data, {int(np.count_nonzero(matrix))} non-zero cells"
+          + (f"; dropped (same column): {', '.join(dropped['name'])}" if len(dropped) else ""))
+    print(assignments[["number", "name", "column", "used", "first_row", "last_row", "n_rows_filled"]].to_string(index=False))
+    print(f"Line length {line.length_m:.1f} m. Outputs written to: {out_dir}")
+
+
 def main():
     args = _parse_args()
 
@@ -125,65 +245,29 @@ def main():
     for row in guide.itertuples():
         print(f"\n=== cs_id {row.cs_id} '{row.cs_name}' ===")
 
-        # 1. Ground profile: the straight line A-B that all tests are projected onto
+        names = split_names(row.cpts_in_cs if isinstance(row.cpts_in_cs, str) else "")
+        if not names:
+            print("No tests listed in the guide; skipped.")
+            continue
+
+        # 1. Ground profile: the line that all tests are projected onto (straight A-B, or the path if curved)
         profile_path = find_profile(args.profiles_dir, row.cs_profile)
         line = read_profile_line(profile_path)
-        if line.max_deviation_m > STRAIGHTNESS_WARNING_M:
+        if line.polyline is not None:
+            print(f"Curved profile (up to {line.max_deviation_m:.0f} m from the chord A-B): tests are projected onto the path, "
+                  f"distances run along it ({line.length_m:.1f} m)")
+        elif line.max_deviation_m > STRAIGHTNESS_WARNING_M:
             print(f"WARNING: profile points deviate up to {line.max_deviation_m:.1f} m from the straight line A-B")
 
         # 2. Place every listed test on the line and build its Ic profile (CPT: measured, borehole: synthetic)
-        names = split_names(row.cpts_in_cs)
         tests, ic_profiles = collect_cross_section(names, line, coord_index, cpt_index, borehole_index)
-
-        # Output folder (inputs are never written to); keep a copy of the profile so the folder is self-contained
         stem = profile_path.stem[: -len("_profile")] if profile_path.stem.endswith("_profile") else profile_path.stem
-        out_dir = args.out_root / "cross_sections" / stem / "1_input"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(profile_path, out_dir / profile_path.name)
-        if line.elevation_gaps:
-            print("Ground elevation interpolated over gaps: "
-                  + ", ".join(f"{s:.1f}-{e:.1f} m" for s, e in line.elevation_gaps))
-            line.profile.to_csv(out_dir / f"{stem}_profile_filled.csv", index=False)
 
-        # 3. SchemaGAN frame (32 x 512 grid), then add copies of tests near the line ends.
-        # Distances: command line > guide columns (empty cell = none) > defaults
-        left_m, right_m = _augmentation_distances(args, guide, row)
-        frame = schemagan_frame(line, tests)
-        tests, ic_profiles = augment_cross_section(tests, ic_profiles, line, frame.col_width_m, left_m, right_m)
-        occupied = occupied_columns(tests, frame)
-        tests.to_csv(out_dir / f"{stem}_tests.csv", index=False)
-        if len(ic_profiles):
-            ic_profiles.to_csv(out_dir / f"{stem}_ic_profiles.csv", index=False)
-        print(f"SchemaGAN frame {frame.n_cols} x {frame.n_rows}: x {frame.left_m:.1f}-{frame.right_m:.1f} m, "
-              f"top {frame.top_m_nap:.2f} m NAP ({frame.top_source}), bottom {frame.bottom_m_nap:g} m NAP, "
-              f"cell {frame.col_width_m:.3f} x {frame.row_height_m:.3f} m, occupied columns {occupied}")
-
-        # 4. Cross-section figure (tests along the line, frame, augmented copies)
-        fig = plot_cross_section(line, tests, ic_profiles,
-                                 title=f"Cross-section {row.cs_name} (cs_id {row.cs_id}) - "
-                                       f"{int((~tests['augmented']).sum())} tests + {int(tests['augmented'].sum())} augmented copies",
-                                 output_path=out_dir / f"{stem}_cross_section.png", frame=frame, occupied=occupied)
-        plt.close(fig)
-
-        # 5. SchemaGAN input matrix (one column per test, 0 = no data) plus the files step 2 needs
-        matrix, assignments = build_matrix(tests, ic_profiles, frame)
-        matrix_file = out_dir / f"{stem}_schemagan_input.csv"
-        write_matrix_csv(matrix, matrix_file)
-        write_metadata(out_dir / f"{stem}_schemagan_input_info.txt", f"{row.cs_name} (cs_id {row.cs_id})",
-                       frame, assignments, matrix, matrix_file.name)
-        # The frame json records which profile csv step 2 must use for the ground-surface mask
-        write_frame_json(out_dir / f"{stem}_schemagan_frame.json", frame, assignments,
-                         profile_filled=f"{stem}_profile_filled.csv" if line.elevation_gaps else profile_path.name)
-        fig = plot_matrix_preview(matrix, frame, assignments,
-                                  title=f"SchemaGAN input {frame.n_cols} x {frame.n_rows} - cross-section {row.cs_name}",
-                                  output_path=out_dir / f"{stem}_schemagan_input.png")
-        plt.close(fig)
-        dropped = assignments[~assignments["used"]]
-        print(f"SchemaGAN matrix: {matrix.shape[0]} x {matrix.shape[1]}, {int((matrix != 0).any(axis=0).sum())} columns "
-              f"with data, {int(np.count_nonzero(matrix))} non-zero cells"
-              + (f"; dropped (same column): {', '.join(dropped['name'])}" if len(dropped) else ""))
-        print(assignments[["number", "name", "column", "used", "first_row", "last_row", "n_rows_filled"]].to_string(index=False))
-        print(f"Line length {line.length_m:.1f} m. Outputs written to: {out_dir}")
+        # 3. One section, or overlapping windows when the guide / command line sets window_size and there are more tests
+        windows = _windows(args, guide, row, line, tests)
+        for i, window in enumerate(windows, start=1):
+            label = window_label(i, len(windows)) if window else ""
+            _write_section(args, guide, row, line, tests, ic_profiles, profile_path, stem, label, window)
 
 
 if __name__ == "__main__":

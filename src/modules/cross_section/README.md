@@ -77,6 +77,22 @@ cs_id,cs_name,cs_profile,cpts_in_cs,augment_left_m,augment_right_m
   The command line (`--augment-left`, `--augment-right`, `--no-augment`) overrides the guide.
   A warning is printed when a copy lies beyond the real data (it extrapolates) or outside the profile (skipped).
 
+- `window_size`, `window_overlap`, `window_margin_m` (optional): split a long section into overlapping
+  windows of `window_size` tests (empty = no split). `window_overlap` = tests shared by neighbouring windows
+  (default 2); `window_margin_m` = extra profile beyond the first/last test (default half the median test
+  spacing). Windows are spread evenly, first and last test always included (10 tests, size 6 -> tests 1-6 and
+  5-10). Per window the profile is cropped, despiked and thinned to ~5 m; augmentation is off. All windows
+  share one folder per section, files suffixed `_1of2`, `_2of2`. Step 2 processes all windows
+  (`--part 1of2` for one). Flags: `--window-size`, `--window-overlap`, `--window-margin-m`.
+- Frame top = highest test ground or the 95th percentile of the ground profile inside the frame, whichever is
+  higher (a peak such as a ramp does not stretch the rows; ground above the top is cut off).
+- Each window keeps its own frame (own top and cell size) for maximum resolution. When step 2 has run for all
+  windows it also writes `<stem>_mosaic_masked.csv`, `_mosaic_frame.json` and `_mosaic.png` in `2_schemagan`:
+  all windows resampled on one grid in real coordinates (finest cell size; in overlaps the window whose centre is
+  nearest is used, so the switch is halfway). NaN = empty.
+- Profiles must be in RD (EPSG:28992); other coordinates are rejected. Curved lines (deviation > 1 m from the
+  chord) are projected on the polyline and distances run along the path.
+
 - `cs_profile`: file name of the profile CSV (just the name, not the path).
 - `cpts_in_cs`: the tests, comma-separated **inside quotes**.
   - Names starting with `BHR` are boreholes (converted to Ic, see §4).

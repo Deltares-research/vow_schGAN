@@ -1,4 +1,4 @@
-"""2D cross-section figure: tests as Ic-coloured columns at their distance along the line, elevation in m NAP."""
+﻿"""2D cross-section figure: tests as Ic-coloured columns at their distance along the line, elevation in m NAP."""
 
 import io
 import time
@@ -96,7 +96,7 @@ def plot_cross_section(line, tests: pd.DataFrame, ic_profiles: pd.DataFrame, tit
     if frame is not None:
         key_lines.append(
             f"SchemaGAN frame {frame.n_cols} x {frame.n_rows}: x {frame.left_m:.1f}-{frame.right_m:.1f} m, "
-            f"top {frame.top_m_nap:.2f} m NAP (highest test ground: {frame.top_source}), bottom {frame.bottom_m_nap:g} m NAP; "
+            f"top {frame.top_m_nap:.2f} m NAP (highest ground: {frame.top_source}), bottom {frame.bottom_m_nap:g} m NAP; "
             f"cell {frame.col_width_m:.3f} m wide x {frame.row_height_m:.3f} m high")
         if occupied is not None:
             key_lines[-1] += f"; occupied columns: {occupied}"
@@ -106,7 +106,8 @@ def plot_cross_section(line, tests: pd.DataFrame, ic_profiles: pd.DataFrame, tit
     cmap = plt.get_cmap("viridis")
     norm = Normalize(IC_VMIN, IC_VMAX)
 
-    width = max(1.0, 0.012 * max(line.length_m, 1.0))
+    x_a, x_b = (frame.left_m, frame.right_m) if frame is not None else (0.0, line.length_m)  # window or whole line
+    width = max(1.0, 0.012 * max(x_b - x_a, 1.0))
     p = line.profile
     if "elev_nap" in p:
         bottom_guess = np.nanmin(drawn["bottom_elevation_m_nap"]) if len(drawn) else p["elev_nap"].min() - 10
@@ -138,7 +139,7 @@ def plot_cross_section(line, tests: pd.DataFrame, ic_profiles: pd.DataFrame, tit
                                   facecolor="#eeeeee" if r.augmented else "white", edgecolor="black", linewidth=0.6),
                         arrowprops=dict(arrowstyle="-", linewidth=0.5, color="black"))
 
-    xs = [0.0, line.length_m] + list(drawn["distance_along_m"])
+    xs = [x_a, x_b] + list(drawn["distance_along_m"])
     ax.set_xlim(min(xs) - 2 * width, max(xs) + 2 * width)
     y_top = max([*tops.values(), *(p["elev_nap"] if "elev_nap" in p else [])] or [0.0])
     y_bottom = min(np.nanmin(drawn["bottom_elevation_m_nap"]) if len(drawn) else y_top - 10, DESIGN_BOTTOM_M_NAP)
@@ -153,7 +154,7 @@ def plot_cross_section(line, tests: pd.DataFrame, ic_profiles: pd.DataFrame, tit
                                edgecolor="dimgray", linewidth=1.4, zorder=7))
         ax.annotate(f"SchemaGAN frame {frame.n_cols} x {frame.n_rows}", xy=(frame.right_m, frame.top_m_nap),
                     xytext=(-4, 3), textcoords="offset points", ha="right", va="bottom", fontsize=8, color="dimgray")
-    for x_end, label in ((0.0, "A"), (line.length_m, "B")):
+    for x_end, label in ((x_a, "A"), (x_b, "B")):
         ax.annotate(label, xy=(x_end, ax.get_ylim()[1]), xytext=(0, -14), textcoords="offset points",
                     ha="center", fontsize=10, fontweight="bold")
     ax.set_xlabel("Distance along line from A (m)")

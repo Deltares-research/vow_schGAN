@@ -1,6 +1,8 @@
 """Run SchemaGAN on a cross-section input matrix and mask the result above the ground surface.
 
-Input (from `run_cross_section_plot.py`), in <cs-folder>\\1_input\\:
+Input (from `run_cross_section_plot.py`), in <cs-folder>\\1_input\\ (one set per section; a long
+cross-section split into windows has one set per window, <stem>_1of2_..., <stem>_2of2_...;
+all of them are processed, or one with --part 1of2):
     <stem>_schemagan_input.csv    32 x 512 matrix, Ic or 0
     <stem>_schemagan_frame.json   frame (top/bottom/cell size) and the profile CSV used for the ground
     (<cs-folder> = <out-root>\\cross_sections\\<stem>, e.g. res\\cross_sections\\cs_O62,7)
@@ -19,6 +21,10 @@ Outputs in <cs-folder>\\2_schemagan\\:
     <stem>_schemagan_classes_output.png  the same output in six soil-behaviour classes
                                          (modules/visualization.IC_SOIL_CLASSES: Robertson zones, all Ic < 2.05
                                          as sand, clay split at Ic 3.30 into 3a clay / 3b potential organic clay)
+For a split cross-section, once every window has its output, also (named after <cs-folder>):
+    <stem>_mosaic_masked.csv / _mosaic_frame.json / _mosaic.png
+                                         all windows on one common grid in real coordinates (each window keeps
+                                         its own frame; the finest cell size is used, overlaps switch halfway)
 
 Run from the repository root (TensorFlow needs write access to C:\\Users\\<you>\\.keras):
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7"
@@ -41,6 +47,7 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # add src/ to sys.path
 
 from modules.cross_section.cs_mask import apply_mask, ground_at_columns, read_frame, surface_mask, write_matrix  # noqa: E402
+from modules.cross_section.cs_mosaic import write_mosaic  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = REPO_ROOT / "data" / "models" / "schemaGAN.h5"
@@ -49,14 +56,23 @@ IC_NORMALISATION_MAX = 4.3  # must match core.utils.IC_normalization / reverse_I
 
 def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--cs-folder", type=Path, required=True,
-                        help="Cross-section output folder, e.g. res\\cross_sections\\cs_O62,7")
+    parser.add_argument("--cs-folder", type=Path, default=None,
+                        help="Cross-section output folder, e.g. res\\cross_sections\\cs_O62,7 (required)")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help=f"SchemaGAN .h5 model (default {DEFAULT_MODEL}).")
     parser.add_argument("--classes-plot-only", action="store_true",
                         help="Skip the model; redraw only <stem>_schemagan_classes_output.png from the existing output CSVs.")
+    parser.add_argument("--part", default=None, metavar="1of2",
+                        help="Only this window of a split cross-section (e.g. 1of2). Default: every section in 1_input.")
     parser.add_argument("--seed", type=int, default=None,
                         help="Random seed for the generator's Dropout, for a reproducible realization. Default: random.")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.cs_folder is None:
+        available = sorted(p.name for p in (REPO_ROOT / "res" / "cross_sections").glob("cs_*"))
+        parser.exit(2, "error: --cs-folder is required (the output folder of step 1 for one cross-section).\n"
+                       "Example:\n"
+                       '  .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --seed 42\n'
+                       f"Available in res\\cross_sections: {', '.join(available) or 'none yet (run run_cross_section_plot.py first)'}\n")
+    return args
 
 
 def find_one(folder: Path, pattern: str) -> Path:
@@ -74,6 +90,7 @@ def plot_result(input_m, raw, masked, frame, ground, title, path):
     norm = Normalize(IC_VMIN, IC_VMAX)
     fig, axes = plt.subplots(4, 1, figsize=(16, 15), gridspec_kw={"height_ratios": [1, 1, 1, 1.6]})
     extent_idx = (-0.5, frame["n_cols"] - 0.5, frame["n_rows"] - 0.5, -0.5)
+    # Three matrix panels in cell (column / row) coordinates
     panels = [
         (np.ma.masked_equal(input_m, 0.0), "Input (white = 0, to be filled)"),
         (raw, "SchemaGAN output (raw, no mask)"),
@@ -84,9 +101,11 @@ def plot_result(input_m, raw, masked, frame, ground, title, path):
         ax.set_title(label, fontsize=10)
         ax.set_ylabel("row")
         ax.set_xticks(np.arange(0, frame["n_cols"] + 1, 64))
+    # Mark the input data columns on the raw output panel
     for col in np.flatnonzero((input_m != 0).any(axis=0)):
         axes[1].plot([col], [-0.5], marker="v", markersize=5, color="black", clip_on=False)
 
+    # Bottom panel: the masked result in real coordinates with the ground line and the data columns
     ax = axes[3]
     left, right = frame["left_m"], frame["right_m"]
     mesh = ax.imshow(np.ma.masked_invalid(masked), cmap="viridis", norm=norm, aspect="auto", interpolation="nearest",
@@ -123,16 +142,19 @@ def plot_classes(raw, masked, frame, ground, title, path):
     from modules.cross_section.cs_plot import save_png
     from modules.visualization import IC_SOIL_CLASSES, create_ic_class_colormap, ic_class_boundaries
 
+    # Class boundaries, names and the colour map come from the shared visualisation module
     inner = ic_class_boundaries()
     names = [f"{code} {label}" for code, label, *_ in IC_SOIL_CLASSES]
     cmap, vmin, vmax = create_ic_class_colormap()
     norm = Normalize(vmin, vmax)
 
+    # Share of the below-ground cells in each class, for the figure title
     kept = masked[np.isfinite(masked)]
     shares = np.histogram(kept, bins=[-np.inf, *inner, np.inf])[0] / max(kept.size, 1)
     share_text = ", ".join(f"{code} {s:.1%}" if 0 < s < 0.01 else f"{code} {s:.0%}"
                            for (code, *_), s in zip(IC_SOIL_CLASSES, shares))
 
+    # Top panel: raw output in cell coordinates; bottom panel: masked result in real coordinates
     fig, axes = plt.subplots(2, 1, figsize=(16, 10), gridspec_kw={"height_ratios": [1, 1.6]})
     ax = axes[0]
     ax.imshow(raw, cmap=cmap, norm=norm, aspect="auto", interpolation="nearest",
@@ -175,46 +197,21 @@ def plot_classes(raw, masked, frame, ground, title, path):
     plt.close(fig)
 
 
-def main():
-    args = _parse_args()
-    # Step 1 wrote 1_input; this step reads it and writes 2_schemagan
-    cs_folder = args.cs_folder
-    folder = cs_folder / "1_input"
-    out_folder = cs_folder / "2_schemagan"
-    input_csv = find_one(folder, "*_schemagan_input.csv")
-    frame_json = find_one(folder, "*_schemagan_frame.json")
-    stem = input_csv.name[: -len("_schemagan_input.csv")]
-    frame = read_frame(frame_json)
-
-    # Shortcut: redraw the class figure from existing outputs, no model needed
-    if args.classes_plot_only:
-        raw = np.genfromtxt(out_folder / f"{stem}_schemagan_output_raw.csv", delimiter=",")
-        masked = np.genfromtxt(out_folder / f"{stem}_schemagan_output_masked.csv", delimiter=",")
-        ground = ground_at_columns(folder / frame["profile_csv"], frame)
-        out = out_folder / f"{stem}_schemagan_classes_output.png"
-        plot_classes(raw, masked, frame, ground, f"SchemaGAN generation - {stem} - Ic classes", out)
-        print(f"Written: {out}")
-        return
-
-    if not args.model.exists():
-        sys.exit(f"Model not found: {args.model}")
+def process_section(args, model, folder, out_folder, stem):
+    """SchemaGAN prediction, surface mask and figures for one section (`<stem>_schemagan_input.csv` in 1_input)."""
+    frame = read_frame(folder / f"{stem}_schemagan_frame.json")
+    input_csv = folder / f"{stem}_schemagan_input.csv"
 
     # Input matrix (32 x 512 Ic, 0 = no data) must match the frame from step 1
     input_m = np.loadtxt(input_csv, delimiter=",")
     if input_m.shape != (frame["n_rows"], frame["n_cols"]):
         sys.exit(f"Input matrix shape {input_m.shape} does not match the frame {(frame['n_rows'], frame['n_cols'])}")
 
-    os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
-    import tensorflow as tf  # imported late: slow and only needed here
-    from tensorflow.keras.models import load_model
-
-    # --- Model step: to use another model, replace this block (it must produce `raw`, 32 x 512 Ic) ---
-    if args.seed is not None:
-        tf.keras.utils.set_random_seed(args.seed)
-    model = load_model(args.model, compile=False)
+    # --- Model step (2/2, predict): to use another model, replace this block (it must produce `raw`, 32 x 512 Ic) ---
     x = 2.0 * (input_m / IC_NORMALISATION_MAX) - 1.0  # Ic 0..4.3 -> -1..1, as the model was trained
     y = model.predict(x.reshape(1, frame["n_rows"], frame["n_cols"], 1), verbose=0)
     raw = (np.squeeze(y) + 1.0) * (IC_NORMALISATION_MAX / 2.0)  # back to Ic
+
     # --- end of model step ---
 
     # Mask: drop cells whose centre lies above the ground surface
@@ -234,10 +231,72 @@ def main():
     # Sanity check: the output should reproduce the input at the data columns
     data = input_m != 0
     diff = np.abs(raw[data] - input_m[data])
-    print(f"Model: {args.model}")
-    print(f"Output Ic range: {raw.min():.3f} - {raw.max():.3f}; masked cells: {int((~keep).sum())} of {keep.size}")
-    print(f"At the input data cells: mean |output - input| = {diff.mean():.3f}, max = {diff.max():.3f}")
-    print(f"Outputs written to: {out_folder}")
+    print(f"[{stem}] output Ic range: {raw.min():.3f} - {raw.max():.3f}; masked cells: {int((~keep).sum())} of {keep.size}")
+    print(f"[{stem}] at the input data cells: mean |output - input| = {diff.mean():.3f}, max = {diff.max():.3f}")
+    print(f"[{stem}] outputs written to: {out_folder}")
+
+
+def section_stems(folder: Path, part):
+    """Stems of the sections in 1_input (one per window of a long section); `part` e.g. '1of2' selects one."""
+    stems = sorted(p.name[: -len("_schemagan_input.csv")] for p in folder.glob("*_schemagan_input.csv"))
+    if part:
+        stems = [s for s in stems if s.endswith(f"_{part}")]
+    if not stems:
+        sys.exit(f"No *_schemagan_input.csv{' for part ' + part if part else ''} in {folder}. "
+                 "Run src\\run_cross_section_plot.py first.")
+    return stems
+
+
+def main():
+    args = _parse_args()
+    # Step 1 wrote 1_input (one section, or several windows of a long section); this step writes 2_schemagan
+    cs_folder = args.cs_folder
+    folder = cs_folder / "1_input"
+    out_folder = cs_folder / "2_schemagan"
+    stems = section_stems(folder, args.part)
+
+    # Shortcut: redraw the class figure from existing outputs, no model needed
+    if args.classes_plot_only:
+        for stem in stems:
+            frame = read_frame(folder / f"{stem}_schemagan_frame.json")
+            raw = np.genfromtxt(out_folder / f"{stem}_schemagan_output_raw.csv", delimiter=",")
+            masked = np.genfromtxt(out_folder / f"{stem}_schemagan_output_masked.csv", delimiter=",")
+            ground = ground_at_columns(folder / frame["profile_csv"], frame)
+            out = out_folder / f"{stem}_schemagan_classes_output.png"
+            plot_classes(raw, masked, frame, ground, f"SchemaGAN generation - {stem} - Ic classes", out)
+            print(f"Written: {out}")
+        make_mosaic(folder, out_folder, cs_folder, args.part)
+        return
+
+    if not args.model.exists():
+        sys.exit(f"Model not found: {args.model}")
+
+    os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+    import tensorflow as tf  # imported late: slow and only needed here
+    from tensorflow.keras.models import load_model
+
+    # --- Model step (1/2, load): the model is loaded once and used for every section ---
+    if args.seed is not None:
+        tf.keras.utils.set_random_seed(args.seed)
+    model = load_model(args.model, compile=False)
+
+    print(f"Model: {args.model}; sections: {', '.join(stems)}")
+    for stem in stems:
+        process_section(args, model, folder, out_folder, stem)
+    make_mosaic(folder, out_folder, cs_folder, args.part)
+
+
+def make_mosaic(folder: Path, out_folder: Path, cs_folder: Path, part):
+    """Mosaic of all windows of a split cross-section (needs every window's step-2 output)."""
+    all_stems = section_stems(folder, None)
+    if len(all_stems) < 2:
+        return
+    missing = [s for s in all_stems if not (out_folder / f"{s}_schemagan_output_masked.csv").exists()]
+    if missing:
+        print(f"Mosaic skipped: no SchemaGAN output yet for {', '.join(missing)}")
+        return
+    files = write_mosaic(folder, out_folder, cs_folder.name, all_stems)
+    print(f"Mosaic of {len(all_stems)} windows written: " + ", ".join(p.name for p in files))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,10 @@
 
 Conventions:
 - The line runs from A (first point of the profile CSV) to B (last point).
-  Each test is projected perpendicularly onto the straight line A-B:
+  Each test is projected perpendicularly onto the straight line A-B
+  (profiles that deviate more than CURVED_LINE_DEVIATION_M from it are
+  curved: tests are then projected onto the profile path and distances follow
+  the `dist` column):
   `distance_along_m` is measured from A, `offset_m` is the perpendicular
   distance (positive = left of the direction A->B). All tests are kept, also
   those projecting before A or beyond B (flagged in `beyond_line_ends`).
@@ -21,6 +24,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from shapely.geometry import LineString, Point
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # add src/ to sys.path
 
@@ -30,6 +34,8 @@ from modules.borehole_ic.profile_builder import build_synthetic_profile  # noqa:
 from modules.borehole_ic.xml_readers import read_borehole_xml  # noqa: E402
 
 COORDINATE_CONFLICT_TOLERANCE_M = 0.5  # distinct coordinates for one name farther apart than this are reported
+CURVED_LINE_DEVIATION_M = 1.0  # profile points farther than this from the chord A-B make the line "curved"
+PROFILE_TOP_PERCENTILE = 95.0  # frame top: highest test ground or this percentile of the profile, whichever is higher
 
 # --- SchemaGAN frame (design decisions, applied to every cross-section) ---------------
 DESIGN_BOTTOM_M_NAP = -5.0  # bottom row of the SchemaGAN rectangle
@@ -61,15 +67,30 @@ class SchemaganFrame:
         return (self.top_m_nap - self.bottom_m_nap) / self.n_rows
 
 
-def schemagan_frame(line, tests: pd.DataFrame) -> SchemaganFrame:
+def schemagan_frame(line, tests: pd.DataFrame, left_m: float = 0.0, right_m: Optional[float] = None,
+                    profile: Optional[pd.DataFrame] = None) -> SchemaganFrame:
+    """Frame over [left_m, right_m] along the line (default: the whole line).
+
+    The top is the highest ground of the given tests, or the 95th percentile of the ground profile within the
+    frame (`profile`, default `line.profile`) if that is higher. A percentile, not the maximum, so that a narrow
+    peak (bridge ramp, artefact) does not stretch the rows; ground above the top is simply cut off.
+    """
     drawn = tests[(tests["status"] == "ok") & tests["surface_elevation_m_nap"].notna()] if "surface_elevation_m_nap" in tests else tests.iloc[0:0]
     if not len(drawn):
         raise ValueError("no test with a ground level - cannot define the top of the SchemaGAN frame")
     top_row = drawn.loc[drawn["surface_elevation_m_nap"].idxmax()]
     top = float(top_row["surface_elevation_m_nap"])
+    top_source = str(top_row["name"])
+    right = line.length_m if right_m is None else right_m
+    prof = line.profile if profile is None else profile
+    inside = prof[(prof["dist"] >= left_m) & (prof["dist"] <= right)]
+    if len(inside):
+        profile_top = float(np.percentile(inside["elev_nap"], PROFILE_TOP_PERCENTILE))
+        if profile_top > top:
+            top, top_source = profile_top, f"ground profile p{PROFILE_TOP_PERCENTILE:g}"
     if top <= DESIGN_BOTTOM_M_NAP:
         raise ValueError(f"highest test ground level {top:.2f} m NAP is not above the design bottom {DESIGN_BOTTOM_M_NAP} m NAP")
-    return SchemaganFrame(0.0, line.length_m, top, DESIGN_BOTTOM_M_NAP, top_source=str(top_row["name"]))
+    return SchemaganFrame(left_m, right, top, DESIGN_BOTTOM_M_NAP, top_source=top_source)
 
 
 # --- guide and profile -------------------------------------------------------
@@ -128,13 +149,32 @@ class ProfileLine:
     b: np.ndarray
     unit: np.ndarray
     normal: np.ndarray  # unit normal pointing left of A->B
-    length_m: float
+    length_m: float  # straight lines: |A-B|; curved lines: length along the path (last `dist`)
     max_deviation_m: float  # largest distance of a profile point from the straight line A-B
     elevation_gaps: List[Tuple[float, float]]  # (start, end) distances of filled stretches
+    polyline: Optional[LineString] = None  # set for curved lines: tests are projected onto the path
+    path_xy_m: Optional[np.ndarray] = None  # cumulative length of `polyline` at each profile point
+    path_dist: Optional[np.ndarray] = None  # `dist` column at each profile point
 
     def project(self, x: float, y: float) -> Tuple[float, float]:
-        v = np.array([x, y]) - self.a
-        return float(v @ self.unit), float(v @ self.normal)
+        """(distance along the line, signed offset; > 0 = left). Curved lines follow the path."""
+        if self.polyline is None:
+            v = np.array([x, y]) - self.a
+            return float(v @ self.unit), float(v @ self.normal)
+        point = Point(x, y)
+        s = self.polyline.project(point)
+        total = self.polyline.length
+        s_t = min(max(s, 0.0), total)
+        here = np.array(self.polyline.interpolate(s_t).coords[0])
+        ahead = np.array(self.polyline.interpolate(min(s_t + 0.5, total)).coords[0])
+        behind = np.array(self.polyline.interpolate(max(s_t - 0.5, 0.0)).coords[0])
+        tangent = ahead - behind
+        tangent = tangent / np.linalg.norm(tangent)
+        v = np.array([x, y]) - here
+        along = float(np.interp(s_t, self.path_xy_m, self.path_dist))
+        if s <= 0.0 or s >= total:  # beyond an end: continue along the end tangent
+            along += float(v @ tangent)
+        return along, float(v @ np.array([-tangent[1], tangent[0]]))
 
     def ground_at(self, distance_along_m: float) -> float:
         """Profile ground elevation (m NAP) at a distance along the line; NaN outside the profile."""
@@ -150,6 +190,9 @@ def read_profile_line(path: Path) -> ProfileLine:
     if not {"x", "y"} <= set(p.columns):
         raise ValueError(f"{path} needs x and y columns; found {list(p.columns)}")
     xy = p[["x", "y"]].to_numpy(dtype=float)
+    if not (0 <= xy[:, 0].min() and xy[:, 0].max() <= 300000 and 289000 <= xy[:, 1].min() and xy[:, 1].max() <= 629000):
+        raise ValueError(f"{path}: x/y are outside the Dutch RD range (EPSG:28992, x 0-300000, y 289000-629000); "
+                         "export the profile in RD (a web-mercator export, EPSG:3857, would give wrong distances)")
     if "dist" not in p:
         p["dist"] = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
     gaps = []
@@ -162,7 +205,14 @@ def read_profile_line(path: Path) -> ProfileLine:
     unit = (b - a) / length
     normal = np.array([-unit[1], unit[0]])
     deviation = float(np.abs((xy - a) @ normal).max())
-    return ProfileLine(p, a, b, unit, normal, length, deviation, gaps)
+    line = ProfileLine(p, a, b, unit, normal, length, deviation, gaps)
+    if deviation > CURVED_LINE_DEVIATION_M:
+        keep = np.r_[True, np.hypot(*np.diff(xy, axis=0).T) > 0]  # drop repeated points
+        line.polyline = LineString(xy[keep])
+        line.path_xy_m = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xy[keep], axis=0).T))]
+        line.path_dist = p["dist"].to_numpy(dtype=float)[keep]
+        line.length_m = float(p["dist"].max())
+    return line
 
 
 # --- coordinates ---------------------------------------------------------------
