@@ -7,12 +7,12 @@ cross-sections with [SchemaGAN](https://zenodo.org/records/13143431):
    synthetic CPT-like soil behaviour index (Ic) profiles, using digitised NEN 5104
    classification triangles.
 2. **Cross-section → SchemaGAN.** CPTs and boreholes along a profile line are placed in a
-   32 × 512 SchemaGAN input matrix. SchemaGAN fills the gaps, and the result is masked at the
-   ground surface and plotted in soil classes.
+   32 × 512 SchemaGAN input matrix. SchemaGAN, or TabPFN as an alternative, fills the gaps.
+   The result is masked at the ground surface and plotted in soil classes.
 
 ```
 BRO borehole XML ──► synthetic Ic ─┐
-                                   ├─► SchemaGAN input (32×512) ──► SchemaGAN ──► masked Ic + soil-class plots
+                                   ├─► SchemaGAN input (32×512) ──► SchemaGAN / TabPFN ──► masked Ic + soil-class plots
 CPT (.gef / BRO XML) ──► Ic ───────┘        (one per cross-section)
 ```
 
@@ -35,6 +35,10 @@ py -3.10 -m venv .venv
 branch. That build adds the Lengkeek 2024 CPT interpretation and fixes that the PyPI release
 (`d-geolib-plus` 0.4.1) lacks. Do not replace it with the PyPI version.
 
+`requirements.txt` also installs TabPFN with torch 2.14.1, the last torch release for Python 3.10.
+On Windows this is the CPU-only build: one TabPFN cross-section takes a few minutes (about 5 min on a
+24-core machine, against about 30 s on a GPU).
+
 ### SchemaGAN model
 
 The trained model (`schemaGAN.h5`, 268 MB, MIT licence) is on Zenodo and is not stored in git.
@@ -45,6 +49,19 @@ Download it once; the script verifies the checksum:
 ```
 
 It is saved to `data\models\schemaGAN.h5`, the default location used by all scripts.
+
+### TabPFN model
+
+Only needed for `--method tabpfn`. TabPFN downloads its weights on first use and caches them in
+`%USERPROFILE%\.cache\tabpfn`. Before that download, you accept the TabPFN licence once:
+
+- In an interactive terminal, the first run opens a browser to log in (or register) at
+  [Prior Labs](https://ux.priorlabs.ai) and accept the licence.
+- Without a browser or terminal (e.g. a scheduled job): log in at https://ux.priorlabs.ai, accept the
+  licence on the Licenses tab, copy your API key from the Account page, and set it before running:
+  `$env:TABPFN_TOKEN = "<your-api-key>"`.
+
+The data itself stays on your machine. After the download, TabPFN works offline.
 
 ---
 
@@ -99,7 +116,7 @@ data\                              INPUT
   raw\boreholes\                   BRO borehole .xml (BHR...)
   models\schemaGAN.h5              downloaded model
 res\cross_sections\<name>\         OUTPUT
-  1_input\  2_schemagan\  3_layers\
+  1_input\  2_schemagan\  2_tabpfn\  3_layers\
 ```
 
 Then run:
@@ -112,12 +129,32 @@ Then run:
 The example folder has exactly the input layout, so you can use it as a template
 (`--data-root example --out-root res\example`).
 
+### TabPFN instead of, or next to, SchemaGAN
+
+`run_schemagan_generation.py --method` selects how the gaps are filled. Give several methods to run
+them one after the other on the same input:
+
+```powershell
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --method tabpfn
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --method schemagan tabpfn --seed 42
+```
+
+Each method writes to its own folder (`2_schemagan\`, `2_tabpfn\`) with the same file names, prefixed
+with the method. How TabPFN fills the matrix:
+
+- TabPFN is used as a regressor. The features are each cell's column index and row index, and the
+  target is Ic.
+- It is trained on the known cells (Ic ≠ 0) and predicts the empty cells (Ic = 0). The known cells
+  keep their input value.
+- All known cells are training data, including the augmented copies of tests and the top-fill rows.
+- `--seed` is passed to TabPFN as `random_state`, so a run with the same seed is reproducible.
+
 ### Other entry points (all in `src\`, all with `--help`)
 
 | Script | Purpose |
 |---|---|
 | `run_cross_section_plot.py` | cross-section plot and SchemaGAN input for the rows of a cross-section guide |
-| `run_schemagan_generation.py` | SchemaGAN + mask + class figure for one cross-section output folder (`--seed`, `--classes-plot-only`) |
+| `run_schemagan_generation.py` | SchemaGAN and/or TabPFN + mask + class figure for one cross-section output folder (`--method`, `--seed`, `--classes-plot-only`) |
 | `run_borehole_to_ic_profile.py` | one borehole → synthetic Ic, compared with a CPT |
 | `run_ensemble_borehole_to_ic_profile.py` | N-realization ensemble for a borehole/CPT pair |
 | `run_batch_boreholes_to_ic.py` | every borehole XML in a folder → Ic profiles |
@@ -131,9 +168,9 @@ The example folder has exactly the input layout, so you can use it as a template
 
 ## 4. Documentation
 
-- [src/modules/cross_section/README.md](src/modules/cross_section/README.md): cross-section → SchemaGAN.
+- [src/modules/cross_section/README.md](src/modules/cross_section/README.md): cross-section → SchemaGAN / TabPFN.
   Covers the guide format, outputs, fixed design decisions (frame, augmentation, top fill,
-  mask, soil classes) and troubleshooting.
+  mask, soil classes, TabPFN features) and troubleshooting.
 - [src/modules/NEN_graph/README.md](src/modules/NEN_graph/README.md): NEN 5104 triangles,
   composition → Ic mapping, borehole → Ic workflow, and verification scripts
   (`verify_geometry.py`, `verify_peat_geometry.py`, `verify_peat_ic.py`).
