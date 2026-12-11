@@ -66,10 +66,16 @@ dist,x,y,elev_NAP
 ### 2b. Row in `cs_guide.csv`
 
 ```
-cs_id,cs_name,cs_profile,cpts_in_cs
-1,"62,7","cs_O62,7_profile.csv","BHR000000397320, CPT000000061801_IMBRO_A, BHR000000397307, BHR000000397319"
-2,"63,5","cs_O63,5_profile.csv","CPT..., BHR..., ..."
+cs_id,cs_name,cs_profile,cpts_in_cs,augment_left_m,augment_right_m
+1,"62,7","cs_O62,7_profile.csv","BHR000000397320, CPT000000061801_IMBRO_A, BHR000000397307, BHR000000397319",5,10;50
+2,"63,5","cs_O63,5_profile.csv","CPT..., BHR..., ...",2;5;8,
 ```
+
+- `augment_left_m` / `augment_right_m` (optional): distances in m of the augmented copies, from the
+  start A and back from the end B. Separate several with `;` (`2;5;8` = three copies). An empty cell
+  means no augmentation on that side. If the columns are missing, the defaults (5 / 10;50) apply.
+  The command line (`--augment-left`, `--augment-right`, `--no-augment`) overrides the guide.
+  A warning is printed when a copy lies beyond the real data (it extrapolates) or outside the profile (skipped).
 
 - `cs_profile`: file name of the profile CSV (just the name, not the path).
 - `cpts_in_cs`: the tests, comma-separated **inside quotes**.
@@ -178,7 +184,7 @@ Get-ChildItem res\cross_sections -Recurse -Filter *_schemagan_input.csv | ForEac
 | Frame top | Highest ground level of the tests | `cs_data.schemagan_frame` |
 | Frame bottom | −5 m NAP | `cs_data.DESIGN_BOTTOM_M_NAP` |
 | Frame size | 512 columns (start to end of the line) × 32 rows | `cs_data.SCHEMAGAN_N_COLS / _ROWS` |
-| Augmentation | Copies of the nearest test at 5 m from the start and 10 m and 50 m from the end; real CPT preferred only when in the same column; copies keep the NAP elevations | `cs_augment.AUGMENT_LEFT_FROM_START_M`, `AUGMENT_RIGHT_FROM_END_M` |
+| Augmentation | Copies of the nearest test at distances from the start / end set per section in the guide (§2b) or on the command line; defaults 5 m from the start and 10 m and 50 m from the end; real CPT preferred only when in the same column; copies keep the NAP elevations | `cs_augment.AUGMENT_LEFT_FROM_START_M`, `AUGMENT_RIGHT_FROM_END_M` |
 | Column | `floor(distance / column width)`; one test per column: real CPT > borehole > copy | `cs_matrix.build_matrix` |
 | Row value | Median of the Ic samples in the row, only if the test covers ≥ 50 % of the row; else 0 | `cs_matrix.MIN_ROW_COVERAGE`, `column_values` |
 | Top fill | Rows above a column's first value get that first value (prevents SchemaGAN edge effect) | `cs_matrix.build_matrix` |

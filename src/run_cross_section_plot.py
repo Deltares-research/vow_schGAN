@@ -23,6 +23,11 @@ the end) and writes to <out-root>/cross_sections/<stem>/1_input/:
 
 (<stem> is the profile name without a trailing "_profile", e.g. cs_O62,7_profile.csv -> cs_O62,7.)
 
+Augmentation (copies of the nearest test near the line ends, see modules/cross_section/cs_augment.py):
+distances come from --augment-left / --augment-right / --no-augment, else from the guide columns
+augment_left_m / augment_right_m ("2;5;8" = three copies, empty cell = none), else the defaults
+(5 m from A; 10 m and 50 m from B).
+
 Inputs (defaults; --data-root moves them all):
     <data-root>/cs_guide.csv            <data-root>/profiles/            <data-root>/raw/coordinates.csv
     <data-root>/raw/cpts/               <data-root>/raw/boreholes/
@@ -46,7 +51,9 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # add src/ to sys.path
 
 from modules.borehole_ic.file_lookup import index_files  # noqa: E402
-from modules.cross_section.cs_augment import augment_cross_section, occupied_columns  # noqa: E402
+from modules.cross_section.cs_augment import (  # noqa: E402
+    AUGMENT_LEFT_FROM_START_M, AUGMENT_RIGHT_FROM_END_M, augment_cross_section, occupied_columns, parse_distances,
+)
 from modules.cross_section.cs_data import (  # noqa: E402
     collect_cross_section, find_profile, load_coordinate_index, read_guide, read_profile_line, schemagan_frame, split_names,
 )
@@ -64,6 +71,13 @@ def _parse_args():
     parser.add_argument("--cs-guide", type=Path, default=None, help="Cross-section guide CSV (default <data-root>/cs_guide.csv).")
     parser.add_argument("--cs-id", action="append", help="Only this cs_id (repeatable). Default: all rows.")
     parser.add_argument("--cs-name", action="append", help="Only this cs_name (repeatable). Default: all rows.")
+    parser.add_argument("--augment-left", type=float, nargs="*", default=None, metavar="M",
+                        help="Copies at these distances (m) from the start A, e.g. 2 5 8; no value = none. "
+                             "Overrides the guide column augment_left_m.")
+    parser.add_argument("--augment-right", type=float, nargs="*", default=None, metavar="M",
+                        help="Copies at these distances (m) back from the end B, e.g. 10 50; no value = none. "
+                             "Overrides the guide column augment_right_m.")
+    parser.add_argument("--no-augment", action="store_true", help="No augmented copies at all.")
     parser.add_argument("--profiles-dir", type=Path, default=None, help="Folder with the ground profile CSVs (default <data-root>/profiles).")
     parser.add_argument("--coords-dir", type=Path, default=None, help="Folder with coordinate CSVs (name, x, y) (default <data-root>/raw).")
     parser.add_argument("--cpt-dir", type=Path, default=None, help="Folder with CPT .gef/.xml files (default <data-root>/raw/cpts).")
@@ -76,6 +90,19 @@ def _parse_args():
     args.cpt_dir = args.cpt_dir or root / "raw" / "cpts"
     args.borehole_dir = args.borehole_dir or root / "raw" / "boreholes"
     return args
+
+
+def _augmentation_distances(args, guide, row):
+    """(left, right) augmentation distances for one guide row."""
+    if args.no_augment:
+        return (), ()
+    left = tuple(args.augment_left) if args.augment_left is not None else (
+        parse_distances(getattr(row, "augment_left_m", None)) if "augment_left_m" in guide.columns
+        else AUGMENT_LEFT_FROM_START_M)
+    right = tuple(args.augment_right) if args.augment_right is not None else (
+        parse_distances(getattr(row, "augment_right_m", None)) if "augment_right_m" in guide.columns
+        else AUGMENT_RIGHT_FROM_END_M)
+    return left, right
 
 
 def main():
@@ -118,9 +145,11 @@ def main():
                   + ", ".join(f"{s:.1f}-{e:.1f} m" for s, e in line.elevation_gaps))
             line.profile.to_csv(out_dir / f"{stem}_profile_filled.csv", index=False)
 
-        # 3. SchemaGAN frame (32 x 512 grid), then add copies of tests near the line ends
+        # 3. SchemaGAN frame (32 x 512 grid), then add copies of tests near the line ends.
+        # Distances: command line > guide columns (empty cell = none) > defaults
+        left_m, right_m = _augmentation_distances(args, guide, row)
         frame = schemagan_frame(line, tests)
-        tests, ic_profiles = augment_cross_section(tests, ic_profiles, line, frame.col_width_m)
+        tests, ic_profiles = augment_cross_section(tests, ic_profiles, line, frame.col_width_m, left_m, right_m)
         occupied = occupied_columns(tests, frame)
         tests.to_csv(out_dir / f"{stem}_tests.csv", index=False)
         if len(ic_profiles):

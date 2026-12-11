@@ -1,11 +1,15 @@
-"""Augment a cross-section with copies of existing tests at fixed positions near the line ends.
+"""Augment a cross-section with copies of existing tests near the line ends.
 
 SchemaGAN works best with about 6 occupied columns. The real data often
-leaves the ends of the line empty, so copies are placed at fixed distances
-(the same for every cross-section):
+leaves the ends of the line empty, so copies are placed at chosen distances:
 
-    left:  5 m from the start (A)
-    right: 10 m and 50 m from the end (B)
+    left:  distances from the start (A), e.g. 5 m
+    right: distances back from the end (B), e.g. 10 m and 50 m (defaults)
+
+The distances come from (highest priority first) the command line of
+`run_cross_section_plot.py`, the guide columns `augment_left_m` / `augment_right_m`
+("2;5;8" = three copies; an empty cell = none), or the defaults below.
+A warning is printed for a copy outside the profile (skipped) or beyond the real data.
 
 Rules (design decisions):
 - Each copy duplicates the test NEAREST to its position. A real CPT is
@@ -25,13 +29,28 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # add src/ to sys.path
 
-AUGMENT_LEFT_FROM_START_M = (5.0,)
+AUGMENT_LEFT_FROM_START_M = (5.0,)  # defaults, used when neither the command line nor the guide gives distances
 AUGMENT_RIGHT_FROM_END_M = (10.0, 50.0)
 
 
-def augmentation_positions(line_length_m: float) -> List[Tuple[str, float]]:
-    positions = [(f"left +{d:g} m", d) for d in AUGMENT_LEFT_FROM_START_M]
-    positions += [(f"right -{d:g} m", line_length_m - d) for d in AUGMENT_RIGHT_FROM_END_M]
+def parse_distances(cell) -> Tuple[float, ...]:
+    """Distances from a guide cell such as "10;50" (also "10,50" or "10 50"). Empty/NaN -> () = no copies."""
+    if cell is None or (isinstance(cell, float) and np.isnan(cell)):
+        return ()
+    values = str(cell).replace(";", " ").replace(",", " ").split()
+    return tuple(float(v) for v in values)
+
+
+def augmentation_positions(
+    line_length_m: float, left_m: Tuple[float, ...] = AUGMENT_LEFT_FROM_START_M,
+    right_m: Tuple[float, ...] = AUGMENT_RIGHT_FROM_END_M,
+) -> List[Tuple[str, float]]:
+    """(label, position along the line) per copy; left distances count from A, right distances back from B."""
+    positions = [(f"left +{d:g} m", d) for d in left_m]
+    positions += [(f"right -{d:g} m", line_length_m - d) for d in right_m]
+    for label, x in positions:
+        if not 0.0 <= x <= line_length_m:
+            print(f"WARNING: augmentation '{label}' lies outside the profile (length {line_length_m:.1f} m); skipped")
     return [(label, x) for label, x in positions if 0.0 <= x <= line_length_m]
 
 
@@ -45,8 +64,11 @@ def choose_source(tests: pd.DataFrame, position_m: float, tie_tolerance_m: float
 
 def augment_cross_section(
     tests: pd.DataFrame, ic_profiles: pd.DataFrame, line, column_width_m: float,
+    left_m: Tuple[float, ...] = AUGMENT_LEFT_FROM_START_M, right_m: Tuple[float, ...] = AUGMENT_RIGHT_FROM_END_M,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Add copies at the augmentation positions. Returns (tests, ic_profiles) including the copies, renumbered."""
+    """Add copies at the augmentation positions. Returns (tests, ic_profiles) including the copies, renumbered.
+
+    `left_m` / `right_m`: distances from A / back from B; empty tuples add no copies on that side."""
     tests = tests.copy()
     tests["augmented"] = False
     tests["copy_of"] = None
@@ -55,9 +77,13 @@ def augment_cross_section(
     if not len(real):
         return tests, ic_profiles
 
+    first_real, last_real = real["distance_along_m"].min(), real["distance_along_m"].max()
     new_rows, new_profiles = [], []
-    for label, position in augmentation_positions(line.length_m):
+    for label, position in augmentation_positions(line.length_m, left_m, right_m):
         src = choose_source(real, position, column_width_m)
+        if position < first_real or position > last_real:
+            print(f"WARNING: augmentation '{label}' (at {position:.1f} m) is beyond the real data "
+                  f"({first_real:.1f}-{last_real:.1f} m); it copies {src['name']}, {abs(src['distance_along_m'] - position):.1f} m away")
         copy_name = f"{src['name']}@{position:.1f}m"
         row = src.drop(labels=[c for c in ("_dist", "_cpt_first") if c in src]).copy()
         overrides = {
