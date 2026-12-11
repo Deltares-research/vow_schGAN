@@ -177,6 +177,7 @@ def plot_classes(raw, masked, frame, ground, title, path):
 
 def main():
     args = _parse_args()
+    # Step 1 wrote 1_input; this step reads it and writes 2_schemagan
     cs_folder = args.cs_folder
     folder = cs_folder / "1_input"
     out_folder = cs_folder / "2_schemagan"
@@ -185,6 +186,7 @@ def main():
     stem = input_csv.name[: -len("_schemagan_input.csv")]
     frame = read_frame(frame_json)
 
+    # Shortcut: redraw the class figure from existing outputs, no model needed
     if args.classes_plot_only:
         raw = np.genfromtxt(out_folder / f"{stem}_schemagan_output_raw.csv", delimiter=",")
         masked = np.genfromtxt(out_folder / f"{stem}_schemagan_output_masked.csv", delimiter=",")
@@ -197,6 +199,7 @@ def main():
     if not args.model.exists():
         sys.exit(f"Model not found: {args.model}")
 
+    # Input matrix (32 x 512 Ic, 0 = no data) must match the frame from step 1
     input_m = np.loadtxt(input_csv, delimiter=",")
     if input_m.shape != (frame["n_rows"], frame["n_cols"]):
         sys.exit(f"Input matrix shape {input_m.shape} does not match the frame {(frame['n_rows'], frame['n_cols'])}")
@@ -205,17 +208,21 @@ def main():
     import tensorflow as tf  # imported late: slow and only needed here
     from tensorflow.keras.models import load_model
 
+    # --- Model step: to use another model, replace this block (it must produce `raw`, 32 x 512 Ic) ---
     if args.seed is not None:
         tf.keras.utils.set_random_seed(args.seed)
     model = load_model(args.model, compile=False)
-    x = 2.0 * (input_m / IC_NORMALISATION_MAX) - 1.0
+    x = 2.0 * (input_m / IC_NORMALISATION_MAX) - 1.0  # Ic 0..4.3 -> -1..1, as the model was trained
     y = model.predict(x.reshape(1, frame["n_rows"], frame["n_cols"], 1), verbose=0)
-    raw = (np.squeeze(y) + 1.0) * (IC_NORMALISATION_MAX / 2.0)
+    raw = (np.squeeze(y) + 1.0) * (IC_NORMALISATION_MAX / 2.0)  # back to Ic
+    # --- end of model step ---
 
+    # Mask: drop cells whose centre lies above the ground surface
     ground = ground_at_columns(folder / frame["profile_csv"], frame)
     keep = surface_mask(frame, ground)
     masked = apply_mask(raw, keep)
 
+    # Write the matrices and figures
     out_folder.mkdir(parents=True, exist_ok=True)
     write_matrix(raw, out_folder / f"{stem}_schemagan_output_raw.csv")
     write_matrix(masked, out_folder / f"{stem}_schemagan_output_masked.csv")
@@ -224,6 +231,7 @@ def main():
     plot_classes(raw, masked, frame, ground, f"SchemaGAN generation - {stem} - Ic classes",
                  out_folder / f"{stem}_schemagan_classes_output.png")
 
+    # Sanity check: the output should reproduce the input at the data columns
     data = input_m != 0
     diff = np.abs(raw[data] - input_m[data])
     print(f"Model: {args.model}")

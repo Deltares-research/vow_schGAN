@@ -80,6 +80,8 @@ def _parse_args():
 
 def main():
     args = _parse_args()
+
+    # Select the cross-sections to process from the guide
     guide = read_guide(args.cs_guide)
     if args.cs_id:
         guide = guide[guide["cs_id"].str.strip().isin([s.strip() for s in args.cs_id])]
@@ -88,20 +90,25 @@ def main():
     if not len(guide):
         sys.exit("No cross-section selected from the guide.")
 
+    # Look-up tables: test name -> coordinates, and test name -> CPT / borehole file
     coord_index = load_coordinate_index(args.coords_dir)
     cpt_index = index_files(args.cpt_dir, {".gef", ".xml"})
     borehole_index = index_files(args.borehole_dir, {".xml"})
 
     for row in guide.itertuples():
         print(f"\n=== cs_id {row.cs_id} '{row.cs_name}' ===")
+
+        # 1. Ground profile: the straight line A-B that all tests are projected onto
         profile_path = find_profile(args.profiles_dir, row.cs_profile)
         line = read_profile_line(profile_path)
         if line.max_deviation_m > STRAIGHTNESS_WARNING_M:
             print(f"WARNING: profile points deviate up to {line.max_deviation_m:.1f} m from the straight line A-B")
 
+        # 2. Place every listed test on the line and build its Ic profile (CPT: measured, borehole: synthetic)
         names = split_names(row.cpts_in_cs)
         tests, ic_profiles = collect_cross_section(names, line, coord_index, cpt_index, borehole_index)
 
+        # Output folder (inputs are never written to); keep a copy of the profile so the folder is self-contained
         stem = profile_path.stem[: -len("_profile")] if profile_path.stem.endswith("_profile") else profile_path.stem
         out_dir = args.out_root / "cross_sections" / stem / "1_input"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -110,6 +117,8 @@ def main():
             print("Ground elevation interpolated over gaps: "
                   + ", ".join(f"{s:.1f}-{e:.1f} m" for s, e in line.elevation_gaps))
             line.profile.to_csv(out_dir / f"{stem}_profile_filled.csv", index=False)
+
+        # 3. SchemaGAN frame (32 x 512 grid), then add copies of tests near the line ends
         frame = schemagan_frame(line, tests)
         tests, ic_profiles = augment_cross_section(tests, ic_profiles, line, frame.col_width_m)
         occupied = occupied_columns(tests, frame)
@@ -119,17 +128,21 @@ def main():
         print(f"SchemaGAN frame {frame.n_cols} x {frame.n_rows}: x {frame.left_m:.1f}-{frame.right_m:.1f} m, "
               f"top {frame.top_m_nap:.2f} m NAP ({frame.top_source}), bottom {frame.bottom_m_nap:g} m NAP, "
               f"cell {frame.col_width_m:.3f} x {frame.row_height_m:.3f} m, occupied columns {occupied}")
+
+        # 4. Cross-section figure (tests along the line, frame, augmented copies)
         fig = plot_cross_section(line, tests, ic_profiles,
                                  title=f"Cross-section {row.cs_name} (cs_id {row.cs_id}) - "
                                        f"{int((~tests['augmented']).sum())} tests + {int(tests['augmented'].sum())} augmented copies",
                                  output_path=out_dir / f"{stem}_cross_section.png", frame=frame, occupied=occupied)
         plt.close(fig)
 
+        # 5. SchemaGAN input matrix (one column per test, 0 = no data) plus the files step 2 needs
         matrix, assignments = build_matrix(tests, ic_profiles, frame)
         matrix_file = out_dir / f"{stem}_schemagan_input.csv"
         write_matrix_csv(matrix, matrix_file)
         write_metadata(out_dir / f"{stem}_schemagan_input_info.txt", f"{row.cs_name} (cs_id {row.cs_id})",
                        frame, assignments, matrix, matrix_file.name)
+        # The frame json records which profile csv step 2 must use for the ground-surface mask
         write_frame_json(out_dir / f"{stem}_schemagan_frame.json", frame, assignments,
                          profile_filled=f"{stem}_profile_filled.csv" if line.elevation_gaps else profile_path.name)
         fig = plot_matrix_preview(matrix, frame, assignments,
