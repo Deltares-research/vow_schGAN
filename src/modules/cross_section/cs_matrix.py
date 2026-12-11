@@ -9,8 +9,9 @@ Rules (design decisions):
 - Column: each test goes into column floor((distance_along - left) / column_width),
   clipped to 0..n_cols-1. Distances are not stretched or shifted.
 - Same column: one test per column, priority real CPT > real borehole > copy
-  (copy of a CPT before copy of a borehole), then the test nearest the column
-  centre. The others are reported as dropped.
+  (copy of a CPT before copy of a borehole). Within the same priority (e.g. two
+  CPTs) the test filling more rows wins, then the one with more valid Ic
+  measurements, then the one nearest the column centre. The others are reported as dropped.
 - Row value: median of the test's valid Ic samples whose elevation falls in the
   row (upper bound inclusive, lower bound exclusive), but only if the test's
   valid data covers at least half of the row height; otherwise 0. Each sample
@@ -99,9 +100,21 @@ def build_matrix(tests: pd.DataFrame, ic_profiles: pd.DataFrame, frame) -> Tuple
 
     rows: List[Dict[str, object]] = []
     for col, group in drawn.groupby("column"):
-        ranked = sorted(group.itertuples(), key=lambda t: (*_priority(t), abs(t.distance_along_m - t.column_centre_m)))
+        # Per test: row values and the number of rows it fills (its usable depth range).
+        # Same priority (e.g. two CPTs in one column) -> the test filling more rows wins,
+        # then the one with more valid measurements, then the one nearest the column centre.
+        computed = {}
+        for t in group.itertuples():
+            vals, cov = column_values(ic_profiles[ic_profiles["name"] == t.name], frame)
+            n_valid = int(ic_profiles[ic_profiles["name"] == t.name]["ic"].notna().sum())
+            computed[t.name] = (vals, cov, int(np.count_nonzero(vals)), n_valid)
+        ranked = sorted(
+            group.itertuples(),
+            key=lambda t: (*_priority(t), -computed[t.name][2], -computed[t.name][3],
+                           abs(t.distance_along_m - t.column_centre_m)),
+        )
         winner = ranked[0]
-        values, coverage = column_values(ic_profiles[ic_profiles["name"] == winner.name], frame)
+        values, coverage = computed[winner.name][:2]
         filled = np.flatnonzero(values)
         n_top_filled = 0
         if len(filled) and filled[0] > 0:

@@ -185,7 +185,7 @@ Get-ChildItem res\cross_sections -Recurse -Filter *_schemagan_input.csv | ForEac
 | Frame bottom | −5 m NAP | `cs_data.DESIGN_BOTTOM_M_NAP` |
 | Frame size | 512 columns (start to end of the line) × 32 rows | `cs_data.SCHEMAGAN_N_COLS / _ROWS` |
 | Augmentation | Copies of the nearest test at distances from the start / end set per section in the guide (§2b) or on the command line; defaults 5 m from the start and 10 m and 50 m from the end; real CPT preferred only when in the same column; copies keep the NAP elevations | `cs_augment.AUGMENT_LEFT_FROM_START_M`, `AUGMENT_RIGHT_FROM_END_M` |
-| Column | `floor(distance / column width)`; one test per column: real CPT > borehole > copy | `cs_matrix.build_matrix` |
+| Column | `floor(distance / column width)`; one test per column: real CPT > borehole > copy; ties (e.g. two CPTs) go to the test filling more rows, then more measurements, then nearest the column centre | `cs_matrix.build_matrix` |
 | Row value | Median of the Ic samples in the row, only if the test covers ≥ 50 % of the row; else 0 | `cs_matrix.MIN_ROW_COVERAGE`, `column_values` |
 | Top fill | Rows above a column's first value get that first value (prevents SchemaGAN edge effect) | `cs_matrix.build_matrix` |
 | Normalisation | Ic 0–4.3 → −1…1 before the model, back after | `run_schemagan_generation.IC_NORMALISATION_MAX` |
