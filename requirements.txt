@@ -48,4 +48,11 @@ termcolor==3.1.0
 grpcio==1.75.1
 libclang==18.1.1
 Markdown==3.9
+
 Werkzeug==3.1.9
+
+# TabPFN stack
+# torch 2.14.1 is the last release with Python 3.10 wheels (2.15 needs Python >= 3.11).
+tabpfn==10.3.0
+torch==2.14.1
+
