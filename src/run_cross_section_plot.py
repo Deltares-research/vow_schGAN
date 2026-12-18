@@ -21,10 +21,11 @@ the end) and writes to <out-root>/cross_sections/<stem>/1_input/:
     <stem>_input_<v>.png       image of the matrix (white = 0)
     <stem>_frame_<v>.json      frame and the profile CSV used for the ground
   The cross-section figure, tests and Ic profiles are per <a> = "aug" (with the augmented copies) or "noaug"
-  (real tests only). The matrix files are per <v> = <a>_<res>, res = "32px" (32 rows), "64px" (64 rows) or
-  "full" (rows of 0.02 m, the sample spacing of the tests). All 6 combinations are always written; step 2 picks
-  one per run (e.g. SchemaGAN on aug_64px, TabPFN on noaug_full). The frame top and bottom are the same for 32px
-  and 64px; for full the bottom moves down by less than one row.
+  (real tests only). SchemaGAN matrix files (512 columns, per section or window) are per <v> = <a>_<res>,
+  res = "32px" (32 rows) or "64px" (64 rows): 4 combinations; step 2 picks one per run (e.g. aug_64px).
+  TabPFN grid files are per <v> = <a>_<res>_grid, res = "64px" or "full" (rows of 0.02 m, the sample spacing
+  of the tests), always on the whole line (never windowed): columns of X_SPACING_M (0.25 m), wider when the grid
+  would exceed TABPFN_MAX_CELLS (cs_data.py); the frame json gives the column width.
 
 (<stem> is the profile name without a trailing "_profile", e.g. cs_O62,7_profile.csv -> cs_O62,7.)
 
@@ -67,7 +68,7 @@ from modules.cross_section.cs_augment import (  # noqa: E402
 )
 from modules.cross_section.cs_data import (  # noqa: E402
     collect_cross_section, find_profile, load_coordinate_index, read_guide, read_profile_line, schemagan_frame, split_names,
-    RESOLUTIONS,
+    X_SPACING_M,
 )
 from modules.cross_section.cs_matrix import build_matrix, write_frame_json, write_matrix_csv, write_metadata  # noqa: E402
 from modules.cross_section.cs_plot import plot_cross_section, plot_matrix_preview  # noqa: E402
@@ -193,15 +194,15 @@ def _write_section(args, guide, row, line, tests, ic_profiles, profile_path, ste
         left_m, right_m = _augmentation_distances(args, guide, row)
         bounds = (0.0, None)
 
-    # One frame per vertical resolution (32px, 64px, full); they differ only in the number of rows, so the
+    # One frame per SchemaGAN resolution (32px, 64px); they differ only in the number of rows, so the
     # columns (and the augmentation) are the same. The 32px frame is used for the cross-section figure.
     frames = {res: schemagan_frame(line, tests, *bounds, profile=plot_line.profile, resolution=res)
-              for res in RESOLUTIONS}
+              for res in ('32px', '64px')}
     frame = frames["32px"]
     print(f"Frame {frame.n_cols} x {frame.n_rows}: x {frame.left_m:.1f}-{frame.right_m:.1f} m, "
           f"top {frame.top_m_nap:.2f} m NAP ({frame.top_source}), bottom {frame.bottom_m_nap:g} m NAP, "
           f"cell {frame.col_width_m:.3f} x {frame.row_height_m:.3f} m; "
-          f"64px: {frames['64px'].row_height_m:.3f} m rows; full: {frames['full'].n_rows} rows of {frames['full'].row_height_m:.3f} m")
+          f"64px: {frames['64px'].row_height_m:.3f} m rows")
 
     # Two inputs per section: "aug" with copies of tests near the line ends, "noaug" with the real tests only
     # (a section without copies, such as a window, gets two identical inputs)
@@ -242,6 +243,42 @@ def _write_section(args, guide, row, line, tests, ic_profiles, profile_path, ste
                   + (f"; dropped (same column): {', '.join(dropped['name'])}" if len(dropped) else ""))
         print(assignments[["number", "name", "column", "used", "first_row", "last_row", "n_rows_filled"]].to_string(index=False))
     print(f"Line length {line.length_m:.1f} m. Outputs written to: {out_dir}")
+
+
+def _write_grid_inputs(args, guide, row, line, tests, ic_profiles, profile_path, stem):
+    """TabPFN inputs on the whole line (never split into windows): columns of X_SPACING_M, wider on very long lines.
+
+    Writes <stem>_input_<aug|noaug>_<64px|full>_grid.csv/png/_info.txt and <stem>_frame_<same>.json to 1_input.
+    The grid variants carry no 512-column assumption: the frame json gives the column width."""
+    out_dir = args.out_root / "cross_sections" / stem / "1_input"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # profile the frame json points to (same handling as for a whole section)
+    profile_name = profile_path.name
+    shutil.copy2(profile_path, out_dir / profile_name)
+    if line.elevation_gaps:
+        line.profile.to_csv(out_dir / f"{stem}_profile_filled.csv", index=False)
+        profile_name = f"{stem}_profile_filled.csv"
+    left_m, right_m = _augmentation_distances(args, guide, row)
+
+    print("\n--- TabPFN grid inputs (whole line) ---")
+    for res in ("64px", "full"):
+        frame = schemagan_frame(line, tests, 0.0, None, profile=line.profile, resolution=res, x_spacing_m=X_SPACING_M)
+        print(f"{res}: grid {frame.n_cols} columns x {frame.n_rows} rows, {frame.col_width_m:.3f} m per column")
+        for aug, (variant_left, variant_right) in {"aug": (left_m, right_m), "noaug": ((), ())}.items():
+            variant = f"{aug}_{res}_grid"
+            v_tests, v_ic = augment_cross_section(tests, ic_profiles, line, frame.col_width_m, variant_left, variant_right)
+            matrix, assignments = build_matrix(v_tests, v_ic, frame)
+            matrix_file = out_dir / f"{stem}_input_{variant}.csv"
+            write_matrix_csv(matrix, matrix_file)
+            write_metadata(out_dir / f"{stem}_input_{variant}_info.txt", f"{row.cs_name} (cs_id {row.cs_id}), {variant}",
+                           frame, assignments, matrix, matrix_file.name)
+            write_frame_json(out_dir / f"{stem}_frame_{variant}.json", frame, assignments, profile_filled=profile_name)
+            fig = plot_matrix_preview(matrix, frame, assignments, title=f"Input {frame.n_cols} x {frame.n_rows} ({variant}) - cross-section {row.cs_name}",
+                                      output_path=out_dir / f"{stem}_input_{variant}.png")
+            plt.close(fig)
+            dropped = assignments[~assignments["used"]]
+            print(f"{variant}: {int((matrix != 0).any(axis=0).sum())} columns with data, {int(np.count_nonzero(matrix))} non-zero cells"
+                  + (f"; dropped (same column): {', '.join(dropped['name'])}" if len(dropped) else ""))
 
 
 def main():
@@ -287,6 +324,8 @@ def main():
         for i, window in enumerate(windows, start=1):
             label = window_label(i, len(windows)) if window else ""
             _write_section(args, guide, row, line, tests, ic_profiles, profile_path, stem, label, window)
+        # 4. TabPFN inputs: always the whole line, on a metre grid
+        _write_grid_inputs(args, guide, row, line, tests, ic_profiles, profile_path, stem)
 
 
 if __name__ == "__main__":

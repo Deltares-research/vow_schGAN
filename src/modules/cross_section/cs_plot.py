@@ -212,7 +212,7 @@ def plot_matrix_preview(matrix: np.ndarray, frame: SchemaganFrame, assignments: 
         ax.annotate(label, xy=(r.column, -0.5), xytext=(0, 4), textcoords="offset points",
                     ha="center", va="bottom", fontsize=7)
     ax.set_xlim(-0.5, frame.n_cols - 0.5)
-    ax.set_xticks(np.arange(0, frame.n_cols + 1, 64))
+    ax.set_xticks(np.linspace(0, frame.n_cols - 1, 9).astype(int))
     ax.set_yticks(np.linspace(0, frame.n_rows - 1, 5).astype(int))
     ax.set_xlabel(f"column (0-{frame.n_cols - 1}); {frame.col_width_m:.3f} m per column, "
                   f"{frame.left_m:.1f}-{frame.right_m:.1f} m along the line")

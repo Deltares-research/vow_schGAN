@@ -44,6 +44,9 @@ SCHEMAGAN_N_ROWS = 32
 # Vertical resolutions of the input matrix: number of rows, or None = "full" (one row per FULL_ROW_HEIGHT_M)
 RESOLUTIONS = {"32px": 32, "64px": 64, "full": None}
 FULL_ROW_HEIGHT_M = 0.02  # sample spacing of the CPT / borehole Ic profiles
+# TabPFN grid inputs: finest column width, and the largest number of cells (rows x columns) of one TabPFN run
+X_SPACING_M = 0.25
+TABPFN_MAX_CELLS = 600_000
 
 
 @dataclass
@@ -71,11 +74,14 @@ class SchemaganFrame:
 
 
 def schemagan_frame(line, tests: pd.DataFrame, left_m: float = 0.0, right_m: Optional[float] = None,
-                    profile: Optional[pd.DataFrame] = None, resolution: str = "32px") -> SchemaganFrame:
+                    profile: Optional[pd.DataFrame] = None, resolution: str = "32px",
+                    x_spacing_m: Optional[float] = None) -> SchemaganFrame:
     """Frame over [left_m, right_m] along the line (default: the whole line).
 
     `resolution` sets the number of rows (see RESOLUTIONS); top and bottom are the same for 32px and 64px.
     For "full" the rows are FULL_ROW_HEIGHT_M high, so the bottom moves down by less than one row.
+    `x_spacing_m` (TabPFN grid): instead of 512 columns, columns of x_spacing_m, made wider when the grid
+    would exceed TABPFN_MAX_CELLS cells (long lines), i.e. width = max(x_spacing_m, length * n_rows / max cells).
 
     The top is the highest ground of the given tests, or the 95th percentile of the ground profile within the
     frame (`profile`, default `line.profile`) if that is higher. A percentile, not the maximum, so that a narrow
@@ -101,7 +107,11 @@ def schemagan_frame(line, tests: pd.DataFrame, left_m: float = 0.0, right_m: Opt
     if n_rows is None:
         n_rows = int(np.ceil((top - bottom) / FULL_ROW_HEIGHT_M))
         bottom = top - n_rows * FULL_ROW_HEIGHT_M  # whole number of rows of exactly FULL_ROW_HEIGHT_M
-    return SchemaganFrame(left_m, right, top, bottom, n_rows=n_rows, top_source=top_source)
+    n_cols = SCHEMAGAN_N_COLS
+    if x_spacing_m is not None:
+        width = max(x_spacing_m, (right - left_m) * n_rows / TABPFN_MAX_CELLS)  # wider columns on long lines
+        n_cols = int(np.ceil((right - left_m) / width))
+    return SchemaganFrame(left_m, right, top, bottom, n_cols=n_cols, n_rows=n_rows, top_source=top_source)
 
 
 # --- guide and profile -------------------------------------------------------
