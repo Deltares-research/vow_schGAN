@@ -196,8 +196,20 @@ def plot_result(input_m, raw, masked, frame, ground, title, path, method_label="
         ax.set_title(label, fontsize=10)
         ax.set_ylabel("row")
         ax.set_xticks(np.linspace(0, frame["n_cols"] - 1, 9).astype(int))
-    for col in np.flatnonzero((input_m != 0).any(axis=0)):
-        axes[1].plot([col], [-0.5], marker="v", markersize=5, color="black", clip_on=False)
+    # Triangles on the input panel and the output panel mark every data column
+    data_cols = np.flatnonzero((input_m != 0).any(axis=0))
+    for ax in axes[:2]:
+        for col in data_cols:
+            ax.plot([col], [-0.5], marker="v", markersize=5, color="black", clip_on=False)
+    # On a wide grid (TabPFN) a one-column line is thinner than a screen pixel and nearest-neighbour drawing drops most
+    # of them: redraw every data column on top of the input panel as a strip about 0.4 % of the width.
+    if frame["n_cols"] > 1000:
+        strip = frame["n_cols"] / 250
+        for col in data_cols:
+            axes[0].imshow(np.ma.masked_equal(input_m[:, [col]], 0.0), cmap="viridis", norm=norm, aspect="auto",
+                           interpolation="nearest", extent=(col - strip / 2, col + strip / 2, frame["n_rows"] - 0.5, -0.5))
+        axes[0].set_xlim(-0.5, frame["n_cols"] - 0.5)
+        axes[0].set_ylim(frame["n_rows"] - 0.5, -0.5)
 
     ax = axes[3]
     left, right = frame["left_m"], frame["right_m"]
