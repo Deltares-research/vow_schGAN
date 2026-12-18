@@ -76,8 +76,11 @@ def column_values(profile: pd.DataFrame, frame) -> Tuple[np.ndarray, np.ndarray]
         overlap = np.clip(np.minimum(cell_top, upper) - np.maximum(cell_bottom, lower), 0.0, None)
         coverage[i] = float(overlap[valid].sum()) / frame.row_height_m
         in_row = valid & (row_of_sample == i)
-        if coverage[i] >= MIN_ROW_COVERAGE and in_row.any():
-            values[i] = float(np.median(ic[in_row]))
+        if coverage[i] >= MIN_ROW_COVERAGE:
+            if in_row.any():
+                values[i] = float(np.median(ic[in_row]))
+            else:  # no sample centre inside this row (sample spacing slightly above the row height): use the sample covering it most
+                values[i] = float(ic[valid][np.argmax(overlap[valid])])
     return values, np.minimum(coverage, 1.0)
 
 

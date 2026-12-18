@@ -41,6 +41,9 @@ PROFILE_TOP_PERCENTILE = 95.0  # frame top: highest test ground or this percenti
 DESIGN_BOTTOM_M_NAP = -5.0  # bottom row of the SchemaGAN rectangle
 SCHEMAGAN_N_COLS = 512
 SCHEMAGAN_N_ROWS = 32
+# Vertical resolutions of the input matrix: number of rows, or None = "full" (one row per FULL_ROW_HEIGHT_M)
+RESOLUTIONS = {"32px": 32, "64px": 64, "full": None}
+FULL_ROW_HEIGHT_M = 0.02  # sample spacing of the CPT / borehole Ic profiles
 
 
 @dataclass
@@ -68,8 +71,11 @@ class SchemaganFrame:
 
 
 def schemagan_frame(line, tests: pd.DataFrame, left_m: float = 0.0, right_m: Optional[float] = None,
-                    profile: Optional[pd.DataFrame] = None) -> SchemaganFrame:
+                    profile: Optional[pd.DataFrame] = None, resolution: str = "32px") -> SchemaganFrame:
     """Frame over [left_m, right_m] along the line (default: the whole line).
+
+    `resolution` sets the number of rows (see RESOLUTIONS); top and bottom are the same for 32px and 64px.
+    For "full" the rows are FULL_ROW_HEIGHT_M high, so the bottom moves down by less than one row.
 
     The top is the highest ground of the given tests, or the 95th percentile of the ground profile within the
     frame (`profile`, default `line.profile`) if that is higher. A percentile, not the maximum, so that a narrow
@@ -90,7 +96,12 @@ def schemagan_frame(line, tests: pd.DataFrame, left_m: float = 0.0, right_m: Opt
             top, top_source = profile_top, f"ground profile p{PROFILE_TOP_PERCENTILE:g}"
     if top <= DESIGN_BOTTOM_M_NAP:
         raise ValueError(f"highest test ground level {top:.2f} m NAP is not above the design bottom {DESIGN_BOTTOM_M_NAP} m NAP")
-    return SchemaganFrame(left_m, right, top, DESIGN_BOTTOM_M_NAP, top_source=top_source)
+    bottom = DESIGN_BOTTOM_M_NAP
+    n_rows = RESOLUTIONS[resolution]
+    if n_rows is None:
+        n_rows = int(np.ceil((top - bottom) / FULL_ROW_HEIGHT_M))
+        bottom = top - n_rows * FULL_ROW_HEIGHT_M  # whole number of rows of exactly FULL_ROW_HEIGHT_M
+    return SchemaganFrame(left_m, right, top, bottom, n_rows=n_rows, top_source=top_source)
 
 
 # --- guide and profile -------------------------------------------------------

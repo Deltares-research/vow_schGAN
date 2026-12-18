@@ -213,7 +213,7 @@ def plot_matrix_preview(matrix: np.ndarray, frame: SchemaganFrame, assignments: 
                     ha="center", va="bottom", fontsize=7)
     ax.set_xlim(-0.5, frame.n_cols - 0.5)
     ax.set_xticks(np.arange(0, frame.n_cols + 1, 64))
-    ax.set_yticks([0, 8, 16, 24, frame.n_rows - 1])
+    ax.set_yticks(np.linspace(0, frame.n_rows - 1, 5).astype(int))
     ax.set_xlabel(f"column (0-{frame.n_cols - 1}); {frame.col_width_m:.3f} m per column, "
                   f"{frame.left_m:.1f}-{frame.right_m:.1f} m along the line")
     ax.set_ylabel(f"row\n(top of 0 = {frame.top_m_nap:.2f},\nbottom of {frame.n_rows - 1} = {frame.bottom_m_nap:.2f} m NAP)",

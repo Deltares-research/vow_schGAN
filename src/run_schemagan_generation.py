@@ -1,4 +1,4 @@
-"""Fill a cross-section input matrix (SchemaGAN or TabPFN) and mask the result above the ground surface.
+﻿"""Fill a cross-section input matrix (SchemaGAN or TabPFN) and mask the result above the ground surface.
 
 Input (from `run_cross_section_plot.py`), in <cs-folder>\\1_input\\ (one set per section; a long
 cross-section split into windows has one set per window, <stem>_1of2_..., <stem>_2of2_...;
@@ -80,8 +80,10 @@ DEFAULT_MODEL = REPO_ROOT / "data" / "models" / "schemaGAN.h5"
 IC_NORMALISATION_MAX = 4.3  # must match core.utils.IC_normalization / reverse_IC_normalization
 # method name (CLI value, output folder and file prefix) -> label used in plot titles and console output
 METHOD_LABELS = {"schemagan": "SchemaGAN", "tabpfn": "TabPFN"}
+# all input variants step 1 writes: <aug|noaug>_<32px|64px|full>
+VARIANTS = [f"{a}_{r}" for a in ("aug", "noaug") for r in ("32px", "64px", "full")]
 # input variant used when a run names only the method: SchemaGAN needs the copies, TabPFN does not
-DEFAULT_VARIANTS = {"schemagan": "aug", "tabpfn": "noaug"}
+DEFAULT_VARIANTS = {"schemagan": "aug_32px", "tabpfn": "noaug_32px"}
 # as in tabpfn-for-subsurface-schematisation (configs/tabpfn.json); the v3.5 checkpoint default is 1.0
 TABPFN_SOFTMAX_TEMPERATURE = 0.9
 # central prediction interval written as the TabPFN uncertainty; one of the reference's levels (0.5, 0.8, 0.9, 0.95)
@@ -94,9 +96,9 @@ def parse_runs(tokens):
     for token in tokens:
         method, _, variant = token.partition(":")
         variant = variant or DEFAULT_VARIANTS.get(method, "")
-        if method not in METHOD_LABELS or variant not in ("aug", "noaug"):
+        if method not in METHOD_LABELS or variant not in VARIANTS:
             sys.exit(f"Unknown run '{token}': use <method> or <method>:<variant>, method in {list(METHOD_LABELS)}, "
-                     "variant aug or noaug.")
+                     f"variant in {VARIANTS}.")
         if (method, variant) not in runs:
             runs.append((method, variant))
     return runs
@@ -108,8 +110,8 @@ def _parse_args():
                         help="Cross-section output folder, e.g. res\\cross_sections\\cs_O62,7 (required)")
     parser.add_argument("--run", nargs="+", default=["schemagan"], metavar="METHOD[:VARIANT]",
                         help="What to run, one after the other: schemagan, tabpfn, each optionally with the input "
-                             "variant aug or noaug (e.g. --run schemagan:aug tabpfn:noaug). Default variant: "
-                             "schemagan aug, tabpfn noaug. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
+                             "variant such as aug_32px or noaug_full (e.g. --run schemagan:aug_32px tabpfn:noaug_32px). Default variant: "
+                             "schemagan aug_32px, tabpfn noaug_32px. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL,
                         help=f"SchemaGAN .h5 model, only used with schemagan runs (default {DEFAULT_MODEL}).")
     parser.add_argument("--classes-plot-only", action="store_true",
@@ -134,11 +136,11 @@ def _parse_args():
 
 def section_stems(folder: Path, part):
     """Stems of the sections in 1_input (one per window of a long section); `part` e.g. '1of2' selects one."""
-    stems = sorted(p.name[: -len("_input_aug.csv")] for p in folder.glob("*_input_aug.csv"))
+    stems = sorted(p.name[: -len("_input_aug_32px.csv")] for p in folder.glob("*_input_aug_32px.csv"))
     if part:
         stems = [s for s in stems if s.endswith(f"_{part}")]
     if not stems:
-        sys.exit(f"No *_input_aug.csv{' for part ' + part if part else ''} in {folder}. "
+        sys.exit(f"No *_input_aug_32px.csv{' for part ' + part if part else ''} in {folder}. "
                  "Run src\\run_cross_section_plot.py first.")
     return stems
 

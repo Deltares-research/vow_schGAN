@@ -16,9 +16,9 @@ from pathlib import Path
 # ============================== SETTINGS ==============================
 SECTIONS = []        # cs_name values from data\cs_guide.csv; [] = every row of the guide
 STEPS = ["input", "fill", "layers"]   # any of "input", "fill", "layers"
-# What to fill: (method, input variant). Variant "aug" = with augmented copies, "noaug" = real tests only.
+# What to fill: (method, input variant). Variant = <aug|noaug>_<32px|64px|full>: with or without augmented copies, rows of the matrix.
 # TabPFN needs TABPFN_TOKEN (see README).
-RUNS = [("schemagan", "aug"), ("tabpfn", "noaug"), ("tabpfn", "aug")]
+RUNS = [("schemagan", "aug_32px"), ("tabpfn", "noaug_32px"), ("tabpfn", "aug_32px")]
 
 SEED = 42                          # None = random
 PART = None                        # only one window of a split section, e.g. "1of2"; None = all
@@ -55,7 +55,7 @@ def main():
         # Step 1 may exit with code 1 on harmless GEF warnings, so success is judged by the files it wrote
         if "input" in STEPS:
             run_script("run_cross_section_plot.py", "--cs-name", name)
-        if not list((cs_folder / "1_input").glob("*_input_aug.csv")):
+        if not list((cs_folder / "1_input").glob("*_input_aug_32px.csv")):
             summary.append((name, "no input written (no tests or missing data), skipped"))
             continue
 
