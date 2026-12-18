@@ -35,6 +35,16 @@ py -3.10 -m venv .venv
 branch. That build adds the Lengkeek 2024 CPT interpretation and fixes that the PyPI release
 (`d-geolib-plus` 0.4.1) lacks. Do not replace it with the PyPI version.
 
+The soil layers and D-Stability step (`3_layers`) uses the `schemagan_layers` module of
+[`d_series_parser`](https://github.com/DataFusionTools/d_series_parser/tree/feature/schemagan-clustering)
+(branch `feature/schemagan-clustering`). It declares Python >= 3.12 but runs on 3.10, so install it
+from the pinned commit without dependencies and without the Python check (this keeps pip from
+changing the packages above). Steps 1 and 2 work without it.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --no-deps --ignore-requires-python "git+https://github.com/DataFusionTools/d_series_parser@d661077"
+```
+
 `requirements.txt` also installs TabPFN with torch 2.14.1, the last torch release for Python 3.10.
 On Windows this is the CPU-only build: one TabPFN cross-section takes a few minutes (about 5 min on a
 24-core machine, against about 30 s on a GPU). TabPFN uses an NVIDIA GPU automatically when torch can

@@ -69,3 +69,7 @@ handover_nen_to_ic/tables/mineral_control_points_all32.csv
 handover_nen_to_ic/tables/mineral_ic_diagnostic_summary.csv
 handover_nen_to_ic/tables/peat_class_ic_table.csv
 handover_nen_to_ic/tables/peat_shared_boundary_controls.csv
+
+# Report: background material is private; report\ is its own Overleaf project
+report_background/
+report/*.zip
