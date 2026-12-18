@@ -1,4 +1,4 @@
-﻿# VOW SchemaGAN
+# VOW SchemaGAN
 
 Tools from the VOW project (Deltares) to build subsurface schematisations of dike
 cross-sections with [SchemaGAN](https://zenodo.org/records/13143431):
@@ -86,8 +86,8 @@ This takes about a minute. It runs:
 | Step | Script | Output in `res\example\` |
 |---|---|---|
 | A | `run_borehole_to_ic_profile.py`: nearest borehole → synthetic Ic, compared with the CPT | `borehole_ic\BHR000000397320_CPT000000061801\` |
-| 1 | `run_cross_section_plot.py`: tests along the line, SchemaGAN input | `cross_sections\cs_O62,7\1_input\*_input_aug.csv/png`, `*_input_noaug.csv/png`, … |
-| 2 | `run_schemagan_generation.py`: SchemaGAN, ground-surface mask, class plot | `cross_sections\cs_O62,7\2_fill\schemagan_aug\*_output*.png/csv`, `*_classes_output.png` |
+| 1 | `run_cross_section_plot.py`: tests along the line, SchemaGAN input | `cross_sections\cs_O62,7\1_input\*_input_aug_32px.csv/png`, `*_input_noaug.csv/png`, … |
+| 2 | `run_schemagan_generation.py`: SchemaGAN, ground-surface mask, class plot | `cross_sections\cs_O62,7\2_fill\schemagan_aug_64px\*_output*.png/csv`, `*_classes_output.png` |
 
 - Use `--skip-schemagan` to run without the model or TensorFlow.
 - Without the model, step 2 is skipped with a message.
@@ -143,7 +143,7 @@ them one after the other on the same input:
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --method tabpfn
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --run schemagan tabpfn:aug tabpfn:noaug --seed 42
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --run schemagan tabpfn:aug_32px tabpfn --seed 42
 ```
 
 Each method writes to its own folder (`2_schemagan\`, `2_tabpfn\`) with the same file names, prefixed
