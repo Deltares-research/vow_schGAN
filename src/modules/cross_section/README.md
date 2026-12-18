@@ -121,7 +121,7 @@ Missing ones are not fatal: they are reported (see §6) and left out of the cros
 - `--cs-id` / `--cs-name` can be repeated to select several rows.
 - Takes about half a minute per cross-section.
 
-Step 1 writes six inputs, `<v>` = `<aug|noaug>_<32px|64px>_512px` (SchemaGAN, 512 columns per section or window) and `<aug|noaug>_<64px|full>_grid` (TabPFN, whole line, columns in metres, §4b): `aug` = tests copied at the guide distances (§5), `noaug` = tests only; `32px` / `64px` = 32 / 64 rows over the same depth, `full` = native 0.02 m rows (e.g. 608 rows; the frame JSON gives `row_height_m`). Windows are never augmented, so both are identical there. The cross-section figure, `tests_<aug>.csv` and `ic_profiles_<aug>.csv` exist per `aug|noaug`.
+Step 1 writes eight inputs, `<v>` = `<aug|noaug>_<32px|64px>_512px` (SchemaGAN, 512 columns per section or window) and `<aug|noaug>_<64px|full>_grid` (TabPFN, whole line, columns in metres, §4b): `aug` = tests copied at the guide distances (§5), `noaug` = tests only; `32px` / `64px` = 32 / 64 rows over the same depth, `full` = native 0.02 m rows (e.g. 608 rows; the frame JSON gives `row_height_m`). Windows are never augmented, so both are identical there. The cross-section figure, `tests_<aug>.csv` and `ic_profiles_<aug>.csv` exist per `aug|noaug`.
 
 Outputs, written to `res\cross_sections\<stem>\1_input\` (`<stem>` = profile file name without `_profile`):
 
