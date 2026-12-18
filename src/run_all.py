@@ -3,8 +3,8 @@
     .venv\\Scripts\\python.exe src\\run_all.py
 
 Steps (switch them on or off in STEPS), per cross-section of the guide:
-    "input"    run_cross_section_plot.py      cross-section plot + model inputs (aug and noaug)  -> 1_input
-    "fill"     run_schemagan_generation.py    SchemaGAN / TabPFN fill, one folder per run        -> 2_fill\\<method>_<variant>
+    "input"    run_cross_section_plot.py      cross-section plot + model inputs (aug and noaug)    -> 1_input
+    "fill"     run_schemagan_generation.py    SchemaGAN / TabPFN fill, one folder per run          -> 2_fill\\<method>_<variant>
     "layers"   modules.cross_section.cs_layers  soil layers + D-Stability model                    -> 3_layers
 All outputs: res\\cross_sections\\<stem>\\. A section that fails is reported and the run continues.
 """
