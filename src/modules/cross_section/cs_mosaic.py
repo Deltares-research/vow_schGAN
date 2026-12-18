@@ -60,8 +60,10 @@ def build_mosaic(frames: List[dict], masked: List[np.ndarray]):
     return mosaic, info
 
 
-def write_mosaic(input_folder: Path, output_folder: Path, stem: str, stems: List[str]):
-    """Build and save the mosaic of the windows `stems` (their step-2 outputs must exist). Returns the file paths."""
+def write_mosaic(input_folder: Path, output_folder: Path, stem: str, stems: List[str], run: str, variant: str):
+    """Build and save the mosaic of the windows `stems` (their step-2 outputs of `run`, e.g. 'schemagan_aug', must exist).
+
+    `variant` ('aug' / 'noaug') selects the frame json in input_folder. Returns the file paths."""
     from matplotlib.colors import Normalize
 
     from ..visualization import IC_SOIL_CLASSES, create_ic_class_colormap, ic_class_boundaries
@@ -69,8 +71,8 @@ def write_mosaic(input_folder: Path, output_folder: Path, stem: str, stems: List
     import matplotlib.pyplot as plt
 
     # Load every window's frame and masked result, then resample them onto one grid
-    frames = [read_frame(input_folder / f"{s}_schemagan_frame.json") for s in stems]
-    masked = [np.genfromtxt(output_folder / f"{s}_schemagan_output_masked.csv", delimiter=",") for s in stems]
+    frames = [read_frame(input_folder / f"{s}_frame_{variant}.json") for s in stems]
+    masked = [np.genfromtxt(output_folder / f"{s}_{run}_output_masked.csv", delimiter=",") for s in stems]
     mosaic, info = build_mosaic(frames, masked)
 
     # Save the mosaic matrix and its frame (NaN = empty)

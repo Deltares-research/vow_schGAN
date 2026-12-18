@@ -2,13 +2,17 @@
 
 Input (from `run_cross_section_plot.py`), in <cs-folder>\\1_input\\ (one set per section; a long
 cross-section split into windows has one set per window, <stem>_1of2_..., <stem>_2of2_...;
-all of them are processed, or one with --part 1of2):
-    <stem>_schemagan_input.csv    32 x 512 matrix, Ic or 0
-    <stem>_schemagan_frame.json   frame (top/bottom/cell size) and the profile CSV used for the ground
+all of them are processed, or one with --part 1of2). Each input exists in two variants <v>:
+"aug" (with augmented copies of tests near the line ends) and "noaug" (real tests only):
+    <stem>_input_<v>.csv    32 x 512 matrix, Ic or 0
+    <stem>_frame_<v>.json   frame (top/bottom/cell size) and the profile CSV used for the ground
     (<cs-folder> = <out-root>\\cross_sections\\<stem>, e.g. res\\cross_sections\\cs_O62,7)
 
-Methods (--method):
-    schemagan (default)
+Runs (--run, each "method" or "method:variant"; default variant: schemagan -> aug, tabpfn -> noaug):
+    --run schemagan tabpfn                  SchemaGAN on aug, TabPFN on noaug
+    --run schemagan:aug tabpfn:aug tabpfn:noaug   compare TabPFN with and without the copies
+Methods:
+    schemagan
         1. normalise Ic 0..4.3 -> -1..1 (same as the existing pipeline, core.utils.IC_normalization)
         2. SchemaGAN prediction (one pass). The generator keeps its Dropout layers active at inference
            (pix2pix design), so every run gives a slightly different realization; use --seed to reproduce one.
@@ -20,21 +24,23 @@ Methods (--method):
         (same settings as tabpfn-for-subsurface-schematisation, configs/tabpfn.json).
         Uncertainty: the 90 % prediction interval (5 % and 95 % quantiles) of the same distribution;
         the known cells are data and get a zero-width interval.
+        Beyond the first and last data column it copies the nearest column (flat extension) and the
+        interval stays narrow there, so the ends look more certain than they are.
 Then, for both:
     mask: keep a cell when its centre is at or below the ground surface (masked = empty / NaN)
 
-Outputs in <cs-folder>\\2_<method>\\ (2_schemagan or 2_tabpfn):
-    <stem>_<method>_output_raw.csv      32 x 512 Ic straight from the model (no mask)
-    <stem>_<method>_output_masked.csv   32 x 512 Ic, empty fields above the ground surface
-    <stem>_<method>_output.png          input | raw output | masked output, plus the masked result in m NAP
-    <stem>_<method>_classes_output.png  the same output in six soil-behaviour classes
-                                        (modules/visualization.IC_SOIL_CLASSES: Robertson zones, all Ic < 2.05
-                                        as sand, clay split at Ic 3.30 into 3a clay / 3b potential organic clay)
+Outputs in <cs-folder>\\2_fill\\<method>_<variant>\\ (e.g. 2_fill\\tabpfn_noaug), file prefix <stem>_<method>_<variant>:
+    <prefix>_output_raw.csv      32 x 512 Ic straight from the model (no mask)
+    <prefix>_output_masked.csv   32 x 512 Ic, empty fields above the ground surface
+    <prefix>_output.png          input | raw output | masked output, plus the masked result in m NAP
+    <prefix>_classes_output.png  the same output in six soil-behaviour classes
+                                 (modules/visualization.IC_SOIL_CLASSES: Robertson zones, all Ic < 2.05
+                                 as sand, clay split at Ic 3.30 into 3a clay / 3b potential organic clay)
 tabpfn only, the 90 % prediction interval (each CSV raw = no mask, and masked = empty above the ground surface):
-    <stem>_tabpfn_lower_{raw,masked}.csv        5 % quantile of Ic
-    <stem>_tabpfn_upper_{raw,masked}.csv        95 % quantile of Ic
-    <stem>_tabpfn_uncertainty_{raw,masked}.csv  interval width (upper - lower) in Ic; 0 at the known cells
-    <stem>_tabpfn_uncertainty.png               the interval width, raw and masked in m NAP
+    <prefix>_lower_{raw,masked}.csv        5 % quantile of Ic
+    <prefix>_upper_{raw,masked}.csv        95 % quantile of Ic
+    <prefix>_uncertainty_{raw,masked}.csv  interval width (upper - lower) in Ic; 0 at the known cells
+    <prefix>_uncertainty.png               the interval width, raw and masked in m NAP
 schemagan only, for a split cross-section, once every window has its output (named after <cs-folder>):
     <stem>_mosaic_masked.csv / _mosaic_frame.json / _mosaic.png
                                         all windows on one common grid in real coordinates (each window keeps
@@ -44,9 +50,9 @@ schemagan only, for a split cross-section, once every window has its output (nam
 Run from the repository root (TensorFlow needs write access to C:\\Users\\<you>\\.keras):
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7"
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --seed 42
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --method tabpfn
-Both methods, one after the other (same input, same --seed):
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --method schemagan tabpfn
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run tabpfn
+Several runs, one after the other (same --seed):
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run schemagan:aug tabpfn:aug tabpfn:noaug
 Redraw only the class figure from existing outputs (no TensorFlow needed):
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --classes-plot-only
 """
@@ -74,24 +80,40 @@ DEFAULT_MODEL = REPO_ROOT / "data" / "models" / "schemaGAN.h5"
 IC_NORMALISATION_MAX = 4.3  # must match core.utils.IC_normalization / reverse_IC_normalization
 # method name (CLI value, output folder and file prefix) -> label used in plot titles and console output
 METHOD_LABELS = {"schemagan": "SchemaGAN", "tabpfn": "TabPFN"}
+# input variant used when a run names only the method: SchemaGAN needs the copies, TabPFN does not
+DEFAULT_VARIANTS = {"schemagan": "aug", "tabpfn": "noaug"}
 # as in tabpfn-for-subsurface-schematisation (configs/tabpfn.json); the v3.5 checkpoint default is 1.0
 TABPFN_SOFTMAX_TEMPERATURE = 0.9
 # central prediction interval written as the TabPFN uncertainty; one of the reference's levels (0.5, 0.8, 0.9, 0.95)
 TABPFN_INTERVAL = 0.90
 
 
+def parse_runs(tokens):
+    """['schemagan', 'tabpfn:aug'] -> [('schemagan', 'aug'), ('tabpfn', 'aug')] (repeats dropped, order kept)."""
+    runs = []
+    for token in tokens:
+        method, _, variant = token.partition(":")
+        variant = variant or DEFAULT_VARIANTS.get(method, "")
+        if method not in METHOD_LABELS or variant not in ("aug", "noaug"):
+            sys.exit(f"Unknown run '{token}': use <method> or <method>:<variant>, method in {list(METHOD_LABELS)}, "
+                     "variant aug or noaug.")
+        if (method, variant) not in runs:
+            runs.append((method, variant))
+    return runs
+
+
 def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cs-folder", type=Path, default=None,
                         help="Cross-section output folder, e.g. res\\cross_sections\\cs_O62,7 (required)")
-    parser.add_argument("--method", choices=list(METHOD_LABELS), nargs="+", default=["schemagan"],
-                        help="How to fill the cross-section: schemagan (default), tabpfn, or several to run them "
-                             "one after the other (e.g. --method schemagan tabpfn). "
-                             "Outputs go to <cs-folder>\\2_<method>.")
+    parser.add_argument("--run", nargs="+", default=["schemagan"], metavar="METHOD[:VARIANT]",
+                        help="What to run, one after the other: schemagan, tabpfn, each optionally with the input "
+                             "variant aug or noaug (e.g. --run schemagan:aug tabpfn:noaug). Default variant: "
+                             "schemagan aug, tabpfn noaug. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL,
-                        help=f"SchemaGAN .h5 model, only used with --method schemagan (default {DEFAULT_MODEL}).")
+                        help=f"SchemaGAN .h5 model, only used with schemagan runs (default {DEFAULT_MODEL}).")
     parser.add_argument("--classes-plot-only", action="store_true",
-                        help="Skip the model; redraw only <stem>_<method>_classes_output.png "
+                        help="Skip the model; redraw only <prefix>_classes_output.png "
                              "from the existing output CSVs.")
     parser.add_argument("--seed", type=int, default=None,
                         help="Random seed for a reproducible realization (SchemaGAN: the generator's Dropout; "
@@ -106,30 +128,33 @@ def _parse_args():
                        "Example:\n"
                        '  .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --seed 42\n'
                        f"Available in res\\cross_sections: {', '.join(available) or 'none yet (run run_cross_section_plot.py first)'}\n")
+    args.runs = parse_runs(args.run)
     return args
 
 
 def section_stems(folder: Path, part):
     """Stems of the sections in 1_input (one per window of a long section); `part` e.g. '1of2' selects one."""
-    stems = sorted(p.name[: -len("_schemagan_input.csv")] for p in folder.glob("*_schemagan_input.csv"))
+    stems = sorted(p.name[: -len("_input_aug.csv")] for p in folder.glob("*_input_aug.csv"))
     if part:
         stems = [s for s in stems if s.endswith(f"_{part}")]
     if not stems:
-        sys.exit(f"No *_schemagan_input.csv{' for part ' + part if part else ''} in {folder}. "
+        sys.exit(f"No *_input_aug.csv{' for part ' + part if part else ''} in {folder}. "
                  "Run src\\run_cross_section_plot.py first.")
     return stems
 
 
-def make_mosaic(folder: Path, out_folder: Path, cs_folder: Path):
-    """Mosaic of all windows of a split cross-section (SchemaGAN only; needs every window's output)."""
+def make_mosaic(folder: Path, cs_folder: Path, method: str, variant: str):
+    """Mosaic of all windows of a split cross-section (SchemaGAN only; needs every window's output of this run)."""
     all_stems = section_stems(folder, None)
     if len(all_stems) < 2:
         return
-    missing = [s for s in all_stems if not (out_folder / f"{s}_schemagan_output_masked.csv").exists()]
+    run = f"{method}_{variant}"
+    out_folder = cs_folder / "2_fill" / run
+    missing = [s for s in all_stems if not (out_folder / f"{s}_{run}_output_masked.csv").exists()]
     if missing:
-        print(f"Mosaic skipped: no SchemaGAN output yet for {', '.join(missing)}")
+        print(f"Mosaic skipped: no {run} output yet for {', '.join(missing)}")
         return
-    files = write_mosaic(folder, out_folder, cs_folder.name, all_stems)
+    files = write_mosaic(folder, out_folder, cs_folder.name, all_stems, run, variant)
     print(f"Mosaic of {len(all_stems)} windows written: " + ", ".join(p.name for p in files))
 
 
@@ -313,7 +338,7 @@ def generate_schemagan(input_m: npt.NDArray[np.float64], frame: Dict[str, Any], 
         seed: random seed for the generator's Dropout; None gives a new realization each run.
 
     Returns:
-        Generated Ic matrix of shape (n_rows, n_cols), not masked [-].
+        Generated Ic matrix of shape (n_rows, n_cols), not masked; the input data cells keep their input value [-].
     """
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
     import tensorflow as tf  # imported late: slow and only needed here
@@ -324,7 +349,11 @@ def generate_schemagan(input_m: npt.NDArray[np.float64], frame: Dict[str, Any], 
     model = load_model(model_path, compile=False)
     x = 2.0 * (input_m / IC_NORMALISATION_MAX) - 1.0  # Ic 0..4.3 -> -1..1, as the model was trained
     y = model.predict(x.reshape(1, frame["n_rows"], frame["n_cols"], 1), verbose=0)
-    return (np.squeeze(y) + 1.0) * (IC_NORMALISATION_MAX / 2.0)  # back to Ic
+    ic = (np.squeeze(y) + 1.0) * (IC_NORMALISATION_MAX / 2.0)  # back to Ic
+    # the GAN only conditions on the input, it does not reproduce it exactly: paste the real data back
+    known = input_m != 0
+    ic[known] = input_m[known]
+    return ic
 
 
 def generate_tabpfn(
@@ -386,20 +415,22 @@ def generate_tabpfn(
     return ic, lower, upper
 
 
-def redraw_classes(method: str, cs_folder: Path, stem: str, frame: Dict[str, Any],
+def redraw_classes(method: str, variant: str, cs_folder: Path, stem: str, frame: Dict[str, Any],
                    ground: npt.NDArray[np.float64]) -> None:
-    """Redraw only the class figure of one method from its existing output CSVs (no model needed).
+    """Redraw only the class figure of one run from its existing output CSVs (no model needed).
 
     Args:
         method: method name, a key of METHOD_LABELS.
-        cs_folder: cross-section folder holding 2_<method>.
+        variant: input variant of the run, 'aug' or 'noaug'.
+        cs_folder: cross-section folder holding 2_fill/<method>_<variant>.
         stem: cross-section name used as file prefix, e.g. cs_O62,7.
         frame: cross-section frame from `read_frame`.
         ground: ground elevation at each column centre [m NAP].
     """
-    label = METHOD_LABELS[method]
-    out_folder = cs_folder / f"2_{method}"
-    prefix = f"{stem}_{method}"
+    label = f"{METHOD_LABELS[method]} ({variant})"
+    run = f"{method}_{variant}"
+    out_folder = cs_folder / "2_fill" / run
+    prefix = f"{stem}_{run}"
     raw = np.genfromtxt(out_folder / f"{prefix}_output_raw.csv", delimiter=",")
     masked = np.genfromtxt(out_folder / f"{prefix}_output_masked.csv", delimiter=",")
     out = out_folder / f"{prefix}_classes_output.png"
@@ -407,23 +438,25 @@ def redraw_classes(method: str, cs_folder: Path, stem: str, frame: Dict[str, Any
     print(f"Written: {out}")
 
 
-def run_method(method: str, input_m: npt.NDArray[np.float64], cs_folder: Path, stem: str, frame: Dict[str, Any],
-               ground: npt.NDArray[np.float64], model_path: Path, seed: Optional[int]) -> None:
-    """Fill the cross-section with one method, mask it, and write its CSVs and figures to 2_<method>.
+def run_method(method: str, variant: str, input_m: npt.NDArray[np.float64], cs_folder: Path, stem: str,
+               frame: Dict[str, Any], ground: npt.NDArray[np.float64], model_path: Path, seed: Optional[int]) -> None:
+    """Fill the cross-section with one method, mask it, and write its CSVs and figures to 2_fill/<method>_<variant>.
 
     Args:
         method: method name, a key of METHOD_LABELS.
+        variant: input variant that `input_m` comes from, 'aug' or 'noaug' (used in names and titles).
         input_m: input matrix of shape (n_rows, n_cols), Ic at the data cells and 0 elsewhere [-].
-        cs_folder: cross-section folder; outputs go to its 2_<method> subfolder.
+        cs_folder: cross-section folder; outputs go to its 2_fill/<method>_<variant> subfolder.
         stem: cross-section name used as file prefix, e.g. cs_O62,7.
         frame: cross-section frame from `read_frame`.
         ground: ground elevation at each column centre [m NAP].
         model_path: SchemaGAN .h5 model, only used by the schemagan method.
         seed: random seed for the method; None gives a new realization each run.
     """
-    label = METHOD_LABELS[method]
-    out_folder = cs_folder / f"2_{method}"
-    prefix = f"{stem}_{method}"
+    label = f"{METHOD_LABELS[method]} ({variant})"
+    run = f"{method}_{variant}"
+    out_folder = cs_folder / "2_fill" / run
+    prefix = f"{stem}_{run}"
 
     # Model step: each method returns `raw`, the full 32 x 512 Ic matrix, unmasked;
     # TabPFN also returns the prediction interval bounds (SchemaGAN has none: one realization, no distribution)
@@ -470,9 +503,9 @@ def run_method(method: str, input_m: npt.NDArray[np.float64], cs_folder: Path, s
 
 def main():
     args = _parse_args()
-    methods = list(dict.fromkeys(args.method))  # drop repeats, keep the order given
-    # Step 1 wrote 1_input (one section, or one set per window of a long section); this step reads it and
-    # writes 2_<method>, so the methods never overwrite each other
+    runs = args.runs  # [(method, variant), ...]
+    # Step 1 wrote 1_input (one section, or one set per window of a long section, two variants each);
+    # this step reads it and writes 2_fill/<method>_<variant>, so the runs never overwrite each other
     cs_folder = args.cs_folder
     folder = cs_folder / "1_input"
     stems = section_stems(folder, args.part)
@@ -480,35 +513,37 @@ def main():
     # Shortcut: redraw the class figures from existing outputs, no model needed
     if args.classes_plot_only:
         for stem in stems:
-            frame = read_frame(folder / f"{stem}_schemagan_frame.json")
-            ground = ground_at_columns(folder / frame["profile_csv"], frame)
-            for method in methods:
-                redraw_classes(method, cs_folder, stem, frame, ground)
-        if "schemagan" in methods:
-            make_mosaic(folder, cs_folder / "2_schemagan", cs_folder)
+            for method, variant in runs:
+                frame = read_frame(folder / f"{stem}_frame_{variant}.json")
+                ground = ground_at_columns(folder / frame["profile_csv"], frame)
+                redraw_classes(method, variant, cs_folder, stem, frame, ground)
+        for method, variant in runs:
+            if method == "schemagan":
+                make_mosaic(folder, cs_folder, method, variant)
         return
 
-    # checked before any method runs, so a missing model does not stop the run halfway
-    if "schemagan" in methods and not args.model.exists():
+    # checked before any run starts, so a missing model does not stop the work halfway
+    if any(method == "schemagan" for method, _ in runs) and not args.model.exists():
         sys.exit(f"Model not found: {args.model}")
 
-    # Every section (window) is filled with every method
+    # Every section (window) is filled with every run
     for stem in stems:
         print(f"\n=== {stem} ===")
-        frame = read_frame(folder / f"{stem}_schemagan_frame.json")
-        ground = ground_at_columns(folder / frame["profile_csv"], frame)
+        for method, variant in runs:
+            frame = read_frame(folder / f"{stem}_frame_{variant}.json")
+            ground = ground_at_columns(folder / frame["profile_csv"], frame)
 
-        # Input matrix (32 x 512 Ic, 0 = no data) must match the frame from step 1
-        input_m = np.loadtxt(folder / f"{stem}_schemagan_input.csv", delimiter=",")
-        if input_m.shape != (frame["n_rows"], frame["n_cols"]):
-            sys.exit(f"Input matrix shape {input_m.shape} does not match the frame {(frame['n_rows'], frame['n_cols'])}")
+            # Input matrix (32 x 512 Ic, 0 = no data) must match the frame from step 1
+            input_m = np.loadtxt(folder / f"{stem}_input_{variant}.csv", delimiter=",")
+            if input_m.shape != (frame["n_rows"], frame["n_cols"]):
+                sys.exit(f"Input matrix shape {input_m.shape} does not match the frame {(frame['n_rows'], frame['n_cols'])}")
 
-        for method in methods:
-            run_method(method, input_m, cs_folder, stem, frame, ground, args.model, args.seed)
+            run_method(method, variant, input_m, cs_folder, stem, frame, ground, args.model, args.seed)
 
-    # Windows of a split cross-section are joined into one mosaic (SchemaGAN only)
-    if "schemagan" in methods:
-        make_mosaic(folder, cs_folder / "2_schemagan", cs_folder)
+    # Windows of a split cross-section are joined into one mosaic (SchemaGAN runs only)
+    for method, variant in runs:
+        if method == "schemagan":
+            make_mosaic(folder, cs_folder, method, variant)
 
 
 if __name__ == "__main__":

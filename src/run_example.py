@@ -9,7 +9,7 @@ Inputs (public BRO data, tracked in git; same layout as data/):
     example/raw/cpt_xml/                    the same CPT as BRO .xml (reference for the borehole comparison)
     example/raw/boreholes/                  3 boreholes (BRO .xml)
 
-Outputs go to res/example/ (same layout as res/): borehole_ic/ and cross_sections/cs_O62,7/{1_input,2_schemagan}.
+Outputs go to res/example/ (same layout as res/): borehole_ic/ and cross_sections/cs_O62,7/{1_input,2_fill}.
 
 Steps:
     A. src/run_borehole_to_ic_profile.py   borehole -> synthetic Ic, compared with the nearby CPT

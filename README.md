@@ -1,4 +1,4 @@
-# VOW SchemaGAN
+﻿# VOW SchemaGAN
 
 Tools from the VOW project (Deltares) to build subsurface schematisations of dike
 cross-sections with [SchemaGAN](https://zenodo.org/records/13143431):
@@ -37,7 +37,14 @@ branch. That build adds the Lengkeek 2024 CPT interpretation and fixes that the 
 
 `requirements.txt` also installs TabPFN with torch 2.14.1, the last torch release for Python 3.10.
 On Windows this is the CPU-only build: one TabPFN cross-section takes a few minutes (about 5 min on a
-24-core machine, against about 30 s on a GPU).
+24-core machine, against about 30 s on a GPU). TabPFN uses an NVIDIA GPU automatically when torch can
+see one, and the CPU otherwise. With an NVIDIA GPU, replace the CPU build with the CUDA build
+(driver with CUDA 13 support; use `cu126` for older drivers):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130 --force-reinstall --no-deps
+.\.venv\Scripts\python.exe -c "import torch; print(torch.cuda.is_available())"   # should print True
+```
 
 ### SchemaGAN model
 
@@ -52,7 +59,7 @@ It is saved to `data\models\schemaGAN.h5`, the default location used by all scri
 
 ### TabPFN model
 
-Only needed for `--method tabpfn`. TabPFN downloads its weights on first use and caches them in
+Only needed for `--run tabpfn`. TabPFN downloads its weights on first use and caches them in
 `%USERPROFILE%\.cache\tabpfn`. Before that download, you accept the TabPFN licence once:
 
 - In an interactive terminal, the first run opens a browser to log in (or register) at
@@ -79,8 +86,8 @@ This takes about a minute. It runs:
 | Step | Script | Output in `res\example\` |
 |---|---|---|
 | A | `run_borehole_to_ic_profile.py`: nearest borehole → synthetic Ic, compared with the CPT | `borehole_ic\BHR000000397320_CPT000000061801\` |
-| 1 | `run_cross_section_plot.py`: tests along the line, SchemaGAN input | `cross_sections\cs_O62,7\1_input\*_cross_section.png`, `*_schemagan_input.csv/png`, … |
-| 2 | `run_schemagan_generation.py`: SchemaGAN, ground-surface mask, class plot | `cross_sections\cs_O62,7\2_schemagan\*_schemagan_output*.png/csv`, `*_classes_output.png` |
+| 1 | `run_cross_section_plot.py`: tests along the line, SchemaGAN input | `cross_sections\cs_O62,7\1_input\*_input_aug.csv/png`, `*_input_noaug.csv/png`, … |
+| 2 | `run_schemagan_generation.py`: SchemaGAN, ground-surface mask, class plot | `cross_sections\cs_O62,7\2_fill\schemagan_aug\*_output*.png/csv`, `*_classes_output.png` |
 
 - Use `--skip-schemagan` to run without the model or TensorFlow.
 - Without the model, step 2 is skipped with a message.
@@ -116,7 +123,7 @@ data\                              INPUT
   raw\boreholes\                   BRO borehole .xml (BHR...)
   models\schemaGAN.h5              downloaded model
 res\cross_sections\<name>\         OUTPUT
-  1_input\  2_schemagan\  2_tabpfn\  3_layers\
+  1_input\  2_fill\<method>_<variant>\  3_layers\
 ```
 
 Then run:
@@ -136,7 +143,7 @@ them one after the other on the same input:
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --method tabpfn
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --method schemagan tabpfn --seed 42
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --run schemagan tabpfn:aug tabpfn:noaug --seed 42
 ```
 
 Each method writes to its own folder (`2_schemagan\`, `2_tabpfn\`) with the same file names, prefixed
@@ -149,12 +156,19 @@ with the method. How TabPFN fills the matrix:
 - All known cells are training data, including the augmented copies of tests and the top-fill rows.
 - `--seed` is passed to TabPFN as `random_state`, so a run with the same seed is reproducible.
 
+### Everything from one script: `src\run_all.py`
+
+Edit the settings block at the top of `src\run_all.py` (sections, steps, methods, seed, D-Stability), then run
+`.venv\Scripts\python.exe src\run_all.py`. It runs the input step, the SchemaGAN / TabPFN fill and the
+soil layers + D-Stability model (`3_layers`, needs the `d_series_parser` package, see its repo) for every
+chosen cross-section, and ends with a summary. A section that fails does not stop the others.
+
 ### Other entry points (all in `src\`, all with `--help`)
 
 | Script | Purpose |
 |---|---|
 | `run_cross_section_plot.py` | cross-section plot and SchemaGAN input for the rows of a cross-section guide |
-| `run_schemagan_generation.py` | SchemaGAN and/or TabPFN + mask + class figure for one cross-section output folder (`--method`, `--seed`, `--classes-plot-only`) |
+| `run_schemagan_generation.py` | SchemaGAN and/or TabPFN + mask + class figure for one cross-section output folder (`--run`, `--seed`, `--classes-plot-only`) |
 | `run_borehole_to_ic_profile.py` | one borehole → synthetic Ic, compared with a CPT |
 | `run_ensemble_borehole_to_ic_profile.py` | N-realization ensemble for a borehole/CPT pair |
 | `run_batch_boreholes_to_ic.py` | every borehole XML in a folder → Ic profiles |

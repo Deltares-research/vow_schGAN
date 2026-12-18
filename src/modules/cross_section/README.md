@@ -1,4 +1,4 @@
-# Cross-sections → SchemaGAN: step-by-step guide
+﻿# Cross-sections → SchemaGAN: step-by-step guide
 
 How to turn a cross-section (a profile line + nearby CPTs and boreholes) into a
 SchemaGAN input matrix, fill it with SchemaGAN (or TabPFN), and mask the result at the ground surface.
@@ -32,8 +32,7 @@ vow_schGAN\
   res\                                OUTPUT
     cross_sections\<stem>\
       1_input\                        step 1: plots, tests, Ic profiles, SchemaGAN input, frame json, profile copy
-      2_schemagan\                    step 2 with SchemaGAN: raw and masked output, figures
-      2_tabpfn\                       step 2 with TabPFN: same files, prefixed tabpfn
+      2_fill\<method>_<variant>\      step 2, one folder per run (schemagan_aug, tabpfn_noaug, ...): raw and masked output, figures
       3_layers\                       soil-layer polygons / D-Stability model (d_series_parser, optional)
     borehole_ic\, NEN_graph\          other scripts
 ```
@@ -88,7 +87,7 @@ cs_id,cs_name,cs_profile,cpts_in_cs,augment_left_m,augment_right_m
 - Frame top = highest test ground or the 95th percentile of the ground profile inside the frame, whichever is
   higher (a peak such as a ramp does not stretch the rows; ground above the top is cut off).
 - Each window keeps its own frame (own top and cell size) for maximum resolution. When step 2 has run for all
-  windows it also writes `<stem>_mosaic_masked.csv`, `_mosaic_frame.json` and `_mosaic.png` in `2_schemagan`:
+  windows it also writes `<stem>_mosaic_masked.csv`, `_mosaic_frame.json` and `_mosaic.png` in `2_fill\schemagan_<variant>`:
   all windows resampled on one grid in real coordinates (finest cell size; in overlaps the window whose centre is
   nearest is used, so the switch is halfway). NaN = empty.
 - Profiles must be in RD (EPSG:28992); other coordinates are rejected. Curved lines (deviation > 1 m from the
@@ -122,23 +121,25 @@ Missing ones are not fatal: they are reported (see §6) and left out of the cros
 - `--cs-id` / `--cs-name` can be repeated to select several rows.
 - Takes about half a minute per cross-section.
 
+Step 1 writes two inputs, `<v>` = `aug` (tests copied at the guide distances, §5) or `noaug` (tests only). Windows are never augmented, so both are identical there.
+
 Outputs, written to `res\cross_sections\<stem>\1_input\` (`<stem>` = profile file name without `_profile`):
 
 | File | Content |
 |---|---|
 | `<stem>_profile.csv` | copy of the input profile (keeps the output folder self-contained) |
-| `<stem>_cross_section.png` | tests along the line, distance vs m NAP, ground line, design bottom, SchemaGAN frame, augmented copies |
-| `<stem>_tests.csv` | one row per test incl. copies: position, offset, ground level, `status` |
-| `<stem>_ic_profiles.csv` | all Ic values per test (incl. copies) |
+| `<stem>_cross_section_<v>.png` | tests along the line, distance vs m NAP, ground line, design bottom, SchemaGAN frame, augmented copies |
+| `<stem>_tests_<v>.csv` | one row per test incl. copies: position, offset, ground level, `status` |
+| `<stem>_ic_profiles_<v>.csv` | all Ic values per test (incl. copies) |
 | `<stem>_profile_filled.csv` | profile with gaps interpolated (only if it had gaps) |
-| `<stem>_schemagan_input.csv` | **the SchemaGAN input**: 32 lines × 512 values, no header; Ic or 0 |
-| `<stem>_schemagan_input_info.txt` | frame, rules, which test fills which column, row elevations |
-| `<stem>_schemagan_input.png` | picture of the input matrix |
-| `<stem>_schemagan_frame.json` | frame data used by step 2 |
+| `<stem>_input_<v>.csv` | **the SchemaGAN input**: 32 lines × 512 values, no header; Ic or 0 |
+| `<stem>_input_<v>_info.txt` | frame, rules, which test fills which column, row elevations |
+| `<stem>_input_<v>.png` | picture of the input matrix |
+| `<stem>_frame_<v>.json` | frame data used by step 2 |
 
 **Check before step 2:**
-1. Open `<stem>_cross_section.png`: are the tests where you expect them, is the ground line right?
-2. Open `<stem>_tests.csv`: every real test should have `status = ok`.
+1. Open `<stem>_cross_section_aug.png`: are the tests where you expect them, is the ground line right?
+2. Open `<stem>_tests_aug.csv`: every real test should have `status = ok`.
 3. The terminal prints `occupied columns` (should be about 6) and which test was dropped
    because it shared a column with another one.
 
@@ -151,25 +152,24 @@ Outputs, written to `res\cross_sections\<stem>\1_input\` (`<stem>` = profile fil
 ```
 
 `--cs-folder` is the cross-section output folder; the script reads its `1_input\` and
-writes `2_<method>\`. Always run
+writes `2_fill\<method>_<variant>\`. Always run
 step 1 first (step 2 reads the frame file step 1 writes).
 
-`--method` chooses how the empty cells are filled:
+`--run METHOD[:VARIANT]` chooses how the empty cells are filled and on which input (default `schemagan`):
 
-| `--method` | What it does | Output folder |
+| `--run` | What it does | Output folder |
 |---|---|---|
-| `schemagan` (default) | SchemaGAN prediction (§4a) | `2_schemagan\` |
-| `tabpfn` | TabPFN regression on cell position (§4b) | `2_tabpfn\` |
-| `schemagan tabpfn` | both, one after the other, on the same input and with the same `--seed` | both folders |
+| `schemagan` | SchemaGAN prediction (§4a) on the `aug` input | `2_fill\schemagan_aug\` |
+| `tabpfn` | TabPFN regression on cell position (§4b) on the `noaug` input | `2_fill\tabpfn_noaug\` |
+| `tabpfn:aug` | TabPFN on the augmented input | `2_fill\tabpfn_aug\` |
+| `schemagan tabpfn:aug tabpfn:noaug` | several runs, one after the other, same `--seed` | one folder each |
 
-Outputs in `2_<method>\` (overwritten on every run), `<method>` = `schemagan` or `tabpfn`:
-
-| File | Content |
+Outputs in `2_fill\<method>_<variant>\` (overwritten on every run), `<run>` = `<method>_<variant>`:
 |---|---|
-| `<stem>_<method>_output_raw.csv` | 32 × 512 Ic straight from the method |
-| `<stem>_<method>_output_masked.csv` | same, cells above the ground surface empty |
-| `<stem>_<method>_output.png` | input / raw / masked / masked in m NAP (viridis colours) |
-| `<stem>_<method>_classes_output.png` | raw and masked result in the six soil classes |
+| `<stem>_<run>_output_raw.csv` | 32 × 512 Ic straight from the method |
+| `<stem>_<run>_output_masked.csv` | same, cells above the ground surface empty |
+| `<stem>_<run>_output.png` | input / raw / masked / masked in m NAP (viridis colours) |
+| `<stem>_<run>_classes_output.png` | raw and masked result in the six soil classes |
 
 The terminal prints, per method, the output Ic range, the number of masked cells and how well the
 output reproduces the input at the test columns.
@@ -180,13 +180,13 @@ The SchemaGAN generator keeps its Dropout layers active during prediction, so ea
 gives a slightly different realization. Add `--seed 42` (any integer) to get a
 reproducible result.
 
-The mean difference from the input at the test columns should be ≈ 0.02.
+The generator does not reproduce its input exactly, so the real data are pasted back over the generated cells: the mean difference at the test columns is 0.
 The three `WARNING:tensorflow: ... is deprecated` lines are harmless.
 
 ### 4b. TabPFN
 
 ```powershell
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --method tabpfn
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --run tabpfn
 ```
 
 TabPFN fills the same 32 × 512 input matrix as SchemaGAN:
@@ -205,21 +205,21 @@ few minutes (about 5 min on a 24-core machine); on a GPU about 30 s.
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_cross_section_plot.py
-Get-ChildItem res\cross_sections -Recurse -Filter *_schemagan_input.csv | ForEach-Object {
+Get-ChildItem res\cross_sections -Recurse -Filter *_input_aug.csv | ForEach-Object {
     .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder $_.Directory.Parent.FullName
 }
 ```
 
-Add `--method tabpfn` or `--method schemagan tabpfn` to the second command to use TabPFN.
+Add `--run tabpfn` or `--run schemagan tabpfn:noaug` to the second command to use TabPFN.
 
 ### Redraw only the class figure (no model needed)
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --classes-plot-only
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --classes-plot-only --method schemagan tabpfn
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --classes-plot-only --run schemagan tabpfn
 ```
 
-This reads the existing output CSVs of each given method (default `schemagan`).
+This reads the existing output CSVs of each given run (default `schemagan`).
 
 ---
 
@@ -259,8 +259,8 @@ All files are in `src\modules\cross_section\` unless another path is given.
 | `profile file ... not found` / `found more than once` | `cs_profile` name wrong, or the same file name exists in two folders | fix the name / make it unique |
 | `WARNING: profile points deviate up to ... m` | the profile is not a straight line | check the profile; tests are still projected on A–B |
 | `could not write ...png ... is it open in another program?` | the PNG is open in a viewer | close it and rerun |
-| `Expected exactly one '*_schemagan_input.csv'` in step 2 | step 1 was not run for that folder | run step 1 first |
+| `Expected exactly one '*_input_aug.csv'` in step 2 | step 1 was not run for that folder | run step 1 first |
 | `PermissionError ... .keras\keras.json` | TensorFlow cannot write to `C:\Users\<you>\.keras` (e.g. run inside a sandboxed tool) | run it in a normal terminal |
-| `Model not found` | `data\models\schemaGAN.h5` missing (checked whenever `schemagan` is in `--method`, before any method runs) | run `src\download_schemagan_model.py` or pass `--model` |
+| `Model not found` | `data\models\schemaGAN.h5` missing (checked whenever `schemagan` is in `--run`, before any method runs) | run `src\download_schemagan_model.py` or pass `--model` |
 | `TabPFN requires a one-time license acceptance` | the TabPFN licence was not accepted yet, or no browser could be opened | accept it as described under "TabPFN model" in the [main README](../../../README.md), or set `TABPFN_TOKEN` |
 | Many `WARNING:root:Key ... is not defined in the gef file` | normal geolib_plus messages for GEF files | ignore |

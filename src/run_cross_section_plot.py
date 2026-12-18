@@ -8,18 +8,20 @@ synthetic Ic, seed 42), adds augmented copies near the line ends (see
 `modules/cross_section/cs_augment.py`: 5 m from the start, 10 m and 50 m from
 the end) and writes to <out-root>/cross_sections/<stem>/1_input/:
 
-    <stem>_cross_section.png   distance along the line vs elevation (m NAP), SchemaGAN frame drawn
-    <stem>_tests.csv           one row per test incl. copies (augmented, copy_of): position, offset, ground level, status
-    <stem>_ic_profiles.csv     every Ic sample: name, kind, distance_along_m, depth_m, elevation_m_nap, ic, augmented
+    <stem>_cross_section_<v>.png   distance along the line vs elevation (m NAP), frame drawn
+    <stem>_tests_<v>.csv           one row per test incl. copies (augmented, copy_of): position, offset, ground level, status
+    <stem>_ic_profiles_<v>.csv     every Ic sample: name, kind, distance_along_m, depth_m, elevation_m_nap, ic, augmented
     <stem>_profile.csv         copy of the ground profile (the outputs of this cross-section are self-contained)
     <stem>_profile_filled.csv  only if the profile has missing elevations: the profile with gaps
                                filled by linear interpolation (elev_nap), original values in
                                elev_nap_raw and filled rows flagged in elev_filled
-    <stem>_schemagan_input.csv       the SchemaGAN input: 32 lines x 512 comma-separated values,
-                                     no header, no index; Ic or 0 (see cs_matrix.py for the rules)
-    <stem>_schemagan_input_info.txt  frame, rules, which test fills which column, row elevations
-    <stem>_schemagan_input.png       image of the matrix (white = 0)
-    <stem>_schemagan_frame.json      frame and the profile CSV used for the ground
+    <stem>_input_<v>.csv       the model input: 32 lines x 512 comma-separated values,
+                               no header, no index; Ic or 0 (see cs_matrix.py for the rules)
+    <stem>_input_<v>_info.txt  frame, rules, which test fills which column, row elevations
+    <stem>_input_<v>.png       image of the matrix (white = 0)
+    <stem>_frame_<v>.json      frame and the profile CSV used for the ground
+  <v> is "aug" (with the augmented copies) or "noaug" (real tests only); both are always written, and
+  step 2 picks one per method (e.g. SchemaGAN on aug, TabPFN on noaug).
 
 (<stem> is the profile name without a trailing "_profile", e.g. cs_O62,7_profile.csv -> cs_O62,7.)
 
@@ -187,41 +189,48 @@ def _write_section(args, guide, row, line, tests, ic_profiles, profile_path, ste
         left_m, right_m = _augmentation_distances(args, guide, row)
         bounds = (0.0, None)
 
-    # SchemaGAN frame (32 x 512 grid), then add copies of tests near the line ends
+    # Frame (32 x 512 grid); the same for both variants, so every model sees the same grid
     frame = schemagan_frame(line, tests, *bounds, profile=plot_line.profile)
-    tests, ic_profiles = augment_cross_section(tests, ic_profiles, line, frame.col_width_m, left_m, right_m)
-    occupied = occupied_columns(tests, frame)
-    tests.to_csv(out_dir / f"{section_stem}_tests.csv", index=False)
-    if len(ic_profiles):
-        ic_profiles.to_csv(out_dir / f"{section_stem}_ic_profiles.csv", index=False)
-    print(f"SchemaGAN frame {frame.n_cols} x {frame.n_rows}: x {frame.left_m:.1f}-{frame.right_m:.1f} m, "
+    print(f"Frame {frame.n_cols} x {frame.n_rows}: x {frame.left_m:.1f}-{frame.right_m:.1f} m, "
           f"top {frame.top_m_nap:.2f} m NAP ({frame.top_source}), bottom {frame.bottom_m_nap:g} m NAP, "
-          f"cell {frame.col_width_m:.3f} x {frame.row_height_m:.3f} m, occupied columns {occupied}")
+          f"cell {frame.col_width_m:.3f} x {frame.row_height_m:.3f} m")
 
-    # Cross-section figure (tests along the line, frame, augmented copies)
-    fig = plot_cross_section(plot_line, tests, ic_profiles,
-                             title=f"Cross-section {row.cs_name} (cs_id {row.cs_id}){title_part} - "
-                                   f"{int((~tests['augmented']).sum())} tests + {int(tests['augmented'].sum())} augmented copies",
-                             output_path=out_dir / f"{section_stem}_cross_section.png", frame=frame, occupied=occupied)
-    plt.close(fig)
+    # Two inputs per section: "aug" with copies of tests near the line ends, "noaug" with the real tests only
+    # (a section without copies, such as a window, gets two identical inputs)
+    variants = {"aug": (left_m, right_m), "noaug": ((), ())}
+    for variant, (variant_left, variant_right) in variants.items():
+        print(f"\n[{variant}]")
+        v_tests, v_ic = augment_cross_section(tests, ic_profiles, line, frame.col_width_m, variant_left, variant_right)
+        occupied = occupied_columns(v_tests, frame)
+        v_tests.to_csv(out_dir / f"{section_stem}_tests_{variant}.csv", index=False)
+        if len(v_ic):
+            v_ic.to_csv(out_dir / f"{section_stem}_ic_profiles_{variant}.csv", index=False)
+        print(f"occupied columns {occupied}")
 
-    # SchemaGAN input matrix (one column per test, 0 = no data) plus the files step 2 needs
-    matrix, assignments = build_matrix(tests, ic_profiles, frame)
-    matrix_file = out_dir / f"{section_stem}_schemagan_input.csv"
-    write_matrix_csv(matrix, matrix_file)
-    write_metadata(out_dir / f"{section_stem}_schemagan_input_info.txt",
-                   f"{row.cs_name} (cs_id {row.cs_id}){title_part}", frame, assignments, matrix, matrix_file.name)
-    # The frame json records which profile csv step 2 must use for the ground-surface mask
-    write_frame_json(out_dir / f"{section_stem}_schemagan_frame.json", frame, assignments, profile_filled=profile_name)
-    fig = plot_matrix_preview(matrix, frame, assignments,
-                              title=f"SchemaGAN input {frame.n_cols} x {frame.n_rows} - cross-section {row.cs_name}{title_part}",
-                              output_path=out_dir / f"{section_stem}_schemagan_input.png")
-    plt.close(fig)
-    dropped = assignments[~assignments["used"]]
-    print(f"SchemaGAN matrix: {matrix.shape[0]} x {matrix.shape[1]}, {int((matrix != 0).any(axis=0).sum())} columns "
-          f"with data, {int(np.count_nonzero(matrix))} non-zero cells"
-          + (f"; dropped (same column): {', '.join(dropped['name'])}" if len(dropped) else ""))
-    print(assignments[["number", "name", "column", "used", "first_row", "last_row", "n_rows_filled"]].to_string(index=False))
+        # Cross-section figure (tests along the line, frame, augmented copies)
+        fig = plot_cross_section(plot_line, v_tests, v_ic,
+                                 title=f"Cross-section {row.cs_name} (cs_id {row.cs_id}){title_part} - "
+                                       f"{int((~v_tests['augmented']).sum())} tests + {int(v_tests['augmented'].sum())} augmented copies",
+                                 output_path=out_dir / f"{section_stem}_cross_section_{variant}.png", frame=frame, occupied=occupied)
+        plt.close(fig)
+
+        # Input matrix (one column per test, 0 = no data) plus the files step 2 needs
+        matrix, assignments = build_matrix(v_tests, v_ic, frame)
+        matrix_file = out_dir / f"{section_stem}_input_{variant}.csv"
+        write_matrix_csv(matrix, matrix_file)
+        write_metadata(out_dir / f"{section_stem}_input_{variant}_info.txt",
+                       f"{row.cs_name} (cs_id {row.cs_id}){title_part}, {variant}", frame, assignments, matrix, matrix_file.name)
+        # The frame json records which profile csv step 2 must use for the ground-surface mask
+        write_frame_json(out_dir / f"{section_stem}_frame_{variant}.json", frame, assignments, profile_filled=profile_name)
+        fig = plot_matrix_preview(matrix, frame, assignments,
+                                  title=f"Input {frame.n_cols} x {frame.n_rows} ({variant}) - cross-section {row.cs_name}{title_part}",
+                                  output_path=out_dir / f"{section_stem}_input_{variant}.png")
+        plt.close(fig)
+        dropped = assignments[~assignments["used"]]
+        print(f"Matrix: {matrix.shape[0]} x {matrix.shape[1]}, {int((matrix != 0).any(axis=0).sum())} columns "
+              f"with data, {int(np.count_nonzero(matrix))} non-zero cells"
+              + (f"; dropped (same column): {', '.join(dropped['name'])}" if len(dropped) else ""))
+        print(assignments[["number", "name", "column", "used", "first_row", "last_row", "n_rows_filled"]].to_string(index=False))
     print(f"Line length {line.length_m:.1f} m. Outputs written to: {out_dir}")
 
 
