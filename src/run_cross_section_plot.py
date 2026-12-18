@@ -94,6 +94,9 @@ def _parse_args():
                         help="Copies at these distances (m) back from the end B, e.g. 10 50; no value = none. "
                              "Overrides the guide column augment_right_m.")
     parser.add_argument("--no-augment", action="store_true", help="No augmented copies at all.")
+    parser.add_argument("--x-spacing", type=float, default=X_SPACING_M, metavar="M",
+                        help=f"TabPFN grid: column width in metres (default {X_SPACING_M}). Made wider on very long "
+                             "lines so the grid stays within the cell limit (cs_data.TABPFN_MAX_CELLS).")
     parser.add_argument("--window-size", type=int, default=None, metavar="N",
                         help="Split a section with more than N tests into overlapping windows of N tests. "
                              "Overrides the guide column window_size (empty = no splitting).")
@@ -246,7 +249,7 @@ def _write_section(args, guide, row, line, tests, ic_profiles, profile_path, ste
 
 
 def _write_grid_inputs(args, guide, row, line, tests, ic_profiles, profile_path, stem):
-    """TabPFN inputs on the whole line (never split into windows): columns of X_SPACING_M, wider on very long lines.
+    """TabPFN inputs on the whole line (never split into windows): columns of --x-spacing metres (default X_SPACING_M), wider on very long lines.
 
     Writes <stem>_input_<aug|noaug>_<64px|full>_grid.csv/png/_info.txt and <stem>_frame_<same>.json to 1_input.
     The grid variants carry no 512-column assumption: the frame json gives the column width."""
@@ -262,7 +265,7 @@ def _write_grid_inputs(args, guide, row, line, tests, ic_profiles, profile_path,
 
     print("\n--- TabPFN grid inputs (whole line) ---")
     for res in ("64px", "full"):
-        frame = schemagan_frame(line, tests, 0.0, None, profile=line.profile, resolution=res, x_spacing_m=X_SPACING_M)
+        frame = schemagan_frame(line, tests, 0.0, None, profile=line.profile, resolution=res, x_spacing_m=args.x_spacing)
         print(f"{res}: grid {frame.n_cols} columns x {frame.n_rows} rows, {frame.col_width_m:.3f} m per column")
         for aug, (variant_left, variant_right) in {"aug": (left_m, right_m), "noaug": ((), ())}.items():
             variant = f"{aug}_{res}_grid"

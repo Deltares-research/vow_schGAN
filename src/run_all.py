@@ -18,8 +18,10 @@ SECTIONS = []        # cs_name values from data\cs_guide.csv; [] = every row of 
 STEPS = ["input", "fill", "layers"]   # any of "input", "fill", "layers"
 # What to fill: (method, input variant). schemagan: <aug|noaug>_<32px|64px>_512px (windows); tabpfn: <aug|noaug>_<64px|full>_grid (whole line).
 # TabPFN needs TABPFN_TOKEN (see README).
-RUNS = [("schemagan", "aug_64px_512px"), ("tabpfn", "noaug_64px_grid")]
+RUNS = [("schemagan", "aug_32px_512px"), ("schemagan", "aug_64px_512px"),
+        ("tabpfn", "aug_64px_grid"), ("tabpfn", "noaug_64px_grid")]
 
+X_SPACING_M = 0.25                 # TabPFN grid: column width in m (wider automatically on very long lines, see README)
 SEED = 42                          # None = random
 PART = None                        # only one window of a split section, e.g. "1of2"; None = all
 CALCULATE = False                  # layers step: also run the D-Stability Console (factor of safety)
@@ -54,7 +56,7 @@ def main():
 
         # Step 1 may exit with code 1 on harmless GEF warnings, so success is judged by the files it wrote
         if "input" in STEPS:
-            run_script("run_cross_section_plot.py", "--cs-name", name)
+            run_script("run_cross_section_plot.py", "--cs-name", name, "--x-spacing", X_SPACING_M)
         if not list((cs_folder / "1_input").glob("*_input_aug_32px_512px.csv")):
             summary.append((name, "no input written (no tests or missing data), skipped"))
             continue
