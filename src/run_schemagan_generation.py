@@ -74,6 +74,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # add src/ to sys.path
 
 from modules.cross_section.cs_mask import apply_mask, ground_at_columns, read_frame, surface_mask, write_matrix  # noqa: E402
 from modules.cross_section.cs_mosaic import write_mosaic  # noqa: E402
+from modules.cross_section.cs_vertical import WINDOW_ROWS, blend_windows, window_starts  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = REPO_ROOT / "data" / "models" / "schemaGAN.h5"
@@ -83,9 +84,10 @@ METHOD_LABELS = {"schemagan": "SchemaGAN", "tabpfn": "TabPFN"}
 # all input variants step 1 writes: <aug|noaug>_<32px|64px|full>
 VARIANTS = [f"{a}_{r}" for a in ("aug", "noaug") for r in ("32px", "64px", "full")]
 # input variant used when a run names only the method: SchemaGAN needs the copies, TabPFN does not
-DEFAULT_VARIANTS = {"schemagan": "aug_32px", "tabpfn": "noaug_32px"}
+DEFAULT_VARIANTS = {"schemagan": "aug_64px", "tabpfn": "noaug_full"}
 # as in tabpfn-for-subsurface-schematisation (configs/tabpfn.json); the v3.5 checkpoint default is 1.0
 TABPFN_SOFTMAX_TEMPERATURE = 0.9
+TABPFN_CHUNK = 20000  # cells per TabPFN predict call, keeps the full-resolution matrix within 4 GB GPU memory
 # central prediction interval written as the TabPFN uncertainty; one of the reference's levels (0.5, 0.8, 0.9, 0.95)
 TABPFN_INTERVAL = 0.90
 
@@ -99,6 +101,8 @@ def parse_runs(tokens):
         if method not in METHOD_LABELS or variant not in VARIANTS:
             sys.exit(f"Unknown run '{token}': use <method> or <method>:<variant>, method in {list(METHOD_LABELS)}, "
                      f"variant in {VARIANTS}.")
+        if method == "schemagan" and variant.endswith("_full"):
+            sys.exit(f"Run '{token}': SchemaGAN takes 32 rows, use a 32px or 64px variant.")
         if (method, variant) not in runs:
             runs.append((method, variant))
     return runs
@@ -331,7 +335,7 @@ def plot_uncertainty(width_raw: npt.NDArray[np.float64], width_masked: npt.NDArr
 
 def generate_schemagan(input_m: npt.NDArray[np.float64], frame: Dict[str, Any], model_path: Path,
                        seed: Optional[int]) -> npt.NDArray[np.float64]:
-    """Fill the cross-section with one SchemaGAN prediction.
+    """Fill the cross-section with SchemaGAN: one prediction, or blended 32-row windows for a taller matrix.
 
     Args:
         input_m: input matrix of shape (n_rows, n_cols), Ic at the data cells and 0 elsewhere [-].
@@ -346,12 +350,19 @@ def generate_schemagan(input_m: npt.NDArray[np.float64], frame: Dict[str, Any], 
     import tensorflow as tf  # imported late: slow and only needed here
     from tensorflow.keras.models import load_model
 
-    if seed is not None:
-        tf.keras.utils.set_random_seed(seed)
-    model = load_model(model_path, compile=False)
+    model = load_model(model_path, compile=False)  # loaded once for all windows
     x = 2.0 * (input_m / IC_NORMALISATION_MAX) - 1.0  # Ic 0..4.3 -> -1..1, as the model was trained
-    y = model.predict(x.reshape(1, frame["n_rows"], frame["n_cols"], 1), verbose=0)
-    ic = (np.squeeze(y) + 1.0) * (IC_NORMALISATION_MAX / 2.0)  # back to Ic
+
+    # The model takes 32 rows: a taller matrix (64px) is cut into overlapping 32-row windows (one window for 32px)
+    starts = window_starts(frame["n_rows"])
+    predictions = []
+    for k, start in enumerate(starts):
+        if seed is not None:
+            tf.keras.utils.set_random_seed(seed + k)  # own seed per window; window 0 uses `seed` itself
+        window = x[start:start + WINDOW_ROWS]
+        y = model.predict(window.reshape(1, WINDOW_ROWS, frame["n_cols"], 1), verbose=0)
+        predictions.append((np.squeeze(y) + 1.0) * (IC_NORMALISATION_MAX / 2.0))  # back to Ic
+    ic = blend_windows(predictions, starts, frame["n_rows"])  # overlapping rows: weighted average
     # the GAN only conditions on the input, it does not reproduce it exactly: paste the real data back
     known = input_m != 0
     ic[known] = input_m[known]
@@ -359,7 +370,7 @@ def generate_schemagan(input_m: npt.NDArray[np.float64], frame: Dict[str, Any], 
 
 
 def generate_tabpfn(
-        input_m: npt.NDArray[np.float64], seed: Optional[int]
+        input_m: npt.NDArray[np.float64], frame: Dict[str, Any], seed: Optional[int]
 ) -> Tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Fill the cross-section by interpolating the known cells with TabPFN, with a prediction interval.
 
@@ -392,19 +403,28 @@ def generate_tabpfn(
 
     known = ~np.isclose(input_m, 0.0)
 
-    # features: (column index, row index) of each cell
+    # features: position of each cell in metres (horizontal along the line, vertical m NAP), so the result does
+    # not depend on the number of rows
+    centres_x = frame["left_m"] + (np.arange(frame["n_cols"]) + 0.5) * frame["col_width_m"]
+    centres_z = frame["top_m_nap"] - (np.arange(frame["n_rows"]) + 0.5) * frame["row_height_m"]
     train_rows, train_cols = np.nonzero(known)
     test_rows, test_cols = np.nonzero(~known)
-    x_train = np.column_stack([train_cols, train_rows])
+    x_train = np.column_stack([centres_x[train_cols], centres_z[train_rows]])
     y_train = input_m[known]
-    x_test = np.column_stack([test_cols, test_rows])
+    x_test = np.column_stack([centres_x[test_cols], centres_z[test_rows]])
 
     reg = TabPFNRegressor(random_state=seed, softmax_temperature=TABPFN_SOFTMAX_TEMPERATURE)
     reg.fit(x_train, y_train)
     # median, not the default mean: near a layer boundary the predictive distribution can be bimodal,
     # and the mean then lands between the two soil types
+    # predict in chunks of cells: 300k cells at once do not fit in GPU memory
     tail = (1.0 - TABPFN_INTERVAL) / 2.0
-    predictions = reg.predict(x_test, output_type="main", quantiles=[tail, 1.0 - tail])
+    chunks = [reg.predict(x_test[i:i + TABPFN_CHUNK], output_type="main", quantiles=[tail, 1.0 - tail])
+              for i in range(0, len(x_test), TABPFN_CHUNK)]
+    predictions = {
+        "median": np.concatenate([c["median"] for c in chunks]),
+        "quantiles": [np.concatenate([c["quantiles"][q] for c in chunks]) for q in (0, 1)],
+    }
 
     # boolean assignment fills the unknown cells in the same row-major order as x_test;
     # the known cells keep their input value in all three matrices
@@ -466,7 +486,7 @@ def run_method(method: str, variant: str, input_m: npt.NDArray[np.float64], cs_f
     if method == "schemagan":
         raw = generate_schemagan(input_m, frame, model_path, seed)
     elif method == "tabpfn":
-        raw, lower, upper = generate_tabpfn(input_m, seed)
+        raw, lower, upper = generate_tabpfn(input_m, frame, seed)
         bounds = {"lower": lower, "upper": upper, "uncertainty": upper - lower}
 
     # Mask: drop cells whose centre lies above the ground surface
