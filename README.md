@@ -86,8 +86,8 @@ This takes about a minute. It runs:
 | Step | Script | Output in `res\example\` |
 |---|---|---|
 | A | `run_borehole_to_ic_profile.py`: nearest borehole → synthetic Ic, compared with the CPT | `borehole_ic\BHR000000397320_CPT000000061801\` |
-| 1 | `run_cross_section_plot.py`: tests along the line, SchemaGAN input | `cross_sections\cs_O62,7\1_input\*_input_aug_32px.csv/png`, `*_input_noaug.csv/png`, … |
-| 2 | `run_schemagan_generation.py`: SchemaGAN, ground-surface mask, class plot | `cross_sections\cs_O62,7\2_fill\schemagan_aug_64px\*_output*.png/csv`, `*_classes_output.png` |
+| 1 | `run_cross_section_plot.py`: tests along the line, SchemaGAN input | `cross_sections\cs_O62,7\1_input\*_input_aug_32px_512px.csv/png`, `*_input_noaug_32px_512px.csv/png`, … |
+| 2 | `run_schemagan_generation.py`: SchemaGAN, ground-surface mask, class plot | `cross_sections\cs_O62,7\2_fill\schemagan_aug_64px_512px\*_output*.png/csv`, `*_classes_output.png` |
 
 - Use `--skip-schemagan` to run without the model or TensorFlow.
 - Without the model, step 2 is skipped with a message.

@@ -10,8 +10,8 @@ all of them are processed by SchemaGAN, or one with --part 1of2). Each input exi
     <stem>_frame_<v>.json   frame (top/bottom/cell size) and the profile CSV used for the ground
     (<cs-folder> = <out-root>\\cross_sections\\<stem>, e.g. res\\cross_sections\\cs_O62,7)
 
-Runs (--run, each "method" or "method:variant"; default variant: schemagan -> aug_64px, tabpfn -> noaug_64px_grid):
-    --run schemagan tabpfn                  SchemaGAN on aug_64px, TabPFN on noaug_64px_grid
+Runs (--run, each "method" or "method:variant"; default variant: schemagan -> aug_64px_512px, tabpfn -> noaug_64px_grid):
+    --run schemagan tabpfn                  SchemaGAN on aug_64px_512px, TabPFN on noaug_64px_grid
     --run tabpfn:aug_64px_grid tabpfn:noaug_64px_grid   compare TabPFN with and without the copies
 Methods:
     schemagan
@@ -54,7 +54,7 @@ Run from the repository root (TensorFlow needs write access to C:\\Users\\<you>\
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --seed 42
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run tabpfn
 Several runs, one after the other (same --seed):
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run schemagan:aug_64px tabpfn:aug_64px_grid tabpfn:noaug_64px_grid
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run schemagan:aug_64px_512px tabpfn:aug_64px_grid tabpfn:noaug_64px_grid
 Redraw only the class figure from existing outputs (no TensorFlow needed):
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --classes-plot-only
 """
@@ -86,11 +86,11 @@ METHOD_LABELS = {"schemagan": "SchemaGAN", "tabpfn": "TabPFN"}
 # input variants per method (step 1): SchemaGAN reads the 512-column inputs of each section / window,
 # TabPFN reads the whole-line metre grid (suffix _grid)
 VARIANTS = {
-    "schemagan": [f"{a}_{r}" for a in ("aug", "noaug") for r in ("32px", "64px")],
+    "schemagan": [f"{a}_{r}_512px" for a in ("aug", "noaug") for r in ("32px", "64px")],
     "tabpfn": [f"{a}_{r}_grid" for a in ("aug", "noaug") for r in ("64px", "full")],
 }
 # input variant used when a run names only the method: SchemaGAN needs the copies, TabPFN does not
-DEFAULT_VARIANTS = {"schemagan": "aug_64px", "tabpfn": "noaug_64px_grid"}
+DEFAULT_VARIANTS = {"schemagan": "aug_64px_512px", "tabpfn": "noaug_64px_grid"}
 # as in tabpfn-for-subsurface-schematisation (configs/tabpfn.json); the v3.5 checkpoint default is 1.0
 TABPFN_SOFTMAX_TEMPERATURE = 0.9
 TABPFN_CHUNK = 20000  # cells per TabPFN predict call, keeps the full-resolution matrix within 4 GB GPU memory
@@ -99,7 +99,7 @@ TABPFN_INTERVAL = 0.90
 
 
 def parse_runs(tokens):
-    """['schemagan', 'tabpfn:aug_64px_grid'] -> [('schemagan', 'aug_64px'), ('tabpfn', 'aug_64px_grid')] (repeats dropped, order kept)."""
+    """['schemagan', 'tabpfn:aug_64px_grid'] -> [('schemagan', 'aug_64px_512px'), ('tabpfn', 'aug_64px_grid')] (repeats dropped, order kept)."""
     runs = []
     for token in tokens:
         method, _, variant = token.partition(":")
@@ -118,8 +118,8 @@ def _parse_args():
                         help="Cross-section output folder, e.g. res\\cross_sections\\cs_O62,7 (required)")
     parser.add_argument("--run", nargs="+", default=["schemagan"], metavar="METHOD[:VARIANT]",
                         help="What to run, one after the other: schemagan, tabpfn, each optionally with the input "
-                             "variant (schemagan: aug_32px, aug_64px, noaug_32px, noaug_64px; tabpfn: aug_64px_grid, noaug_64px_grid, aug_full_grid, noaug_full_grid; e.g. --run schemagan:aug_32px tabpfn:noaug_full_grid). Default variant: "
-                             "schemagan aug_64px, tabpfn noaug_64px_grid. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
+                             "variant (schemagan: aug_32px_512px, aug_64px_512px, noaug_32px_512px, noaug_64px_512px; tabpfn: aug_64px_grid, noaug_64px_grid, aug_full_grid, noaug_full_grid; e.g. --run schemagan:aug_32px_512px tabpfn:noaug_full_grid). Default variant: "
+                             "schemagan aug_64px_512px, tabpfn noaug_64px_grid. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL,
                         help=f"SchemaGAN .h5 model, only used with schemagan runs (default {DEFAULT_MODEL}).")
     parser.add_argument("--classes-plot-only", action="store_true",
@@ -144,11 +144,11 @@ def _parse_args():
 
 def section_stems(folder: Path, part):
     """Stems of the sections in 1_input (one per window of a long section); `part` e.g. '1of2' selects one."""
-    stems = sorted(p.name[: -len("_input_aug_32px.csv")] for p in folder.glob("*_input_aug_32px.csv"))
+    stems = sorted(p.name[: -len("_input_aug_32px_512px.csv")] for p in folder.glob("*_input_aug_32px_512px.csv"))
     if part:
         stems = [s for s in stems if s.endswith(f"_{part}")]
     if not stems:
-        sys.exit(f"No *_input_aug_32px.csv{' for part ' + part if part else ''} in {folder}. "
+        sys.exit(f"No *_input_aug_32px_512px.csv{' for part ' + part if part else ''} in {folder}. "
                  "Run src\\run_cross_section_plot.py first.")
     return stems
 
@@ -458,7 +458,7 @@ def redraw_classes(method: str, variant: str, cs_folder: Path, stem: str, frame:
 
     Args:
         method: method name, a key of METHOD_LABELS.
-        variant: input variant of the run, e.g. 'aug_64px'.
+        variant: input variant of the run, e.g. 'aug_64px_512px'.
         cs_folder: cross-section folder holding 2_fill/<method>_<variant>.
         stem: cross-section name used as file prefix, e.g. cs_O62,7.
         frame: cross-section frame from `read_frame`.

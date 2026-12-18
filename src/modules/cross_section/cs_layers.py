@@ -25,7 +25,7 @@ REFERENCE_COL_WIDTH_M = 0.25  # column width the segmentation settings were tune
 def make_layers(cs_folder, method, variant, part=None, calculate=False, console=None):
     """Layers + D-Stability model for every filled section (window) of one run of one cross-section folder.
 
-    Inputs: cs_folder (res\\cross_sections\\<stem>), method ('schemagan' or 'tabpfn'), variant (e.g. 'aug_64px' or 'noaug_64px_grid'),
+    Inputs: cs_folder (res\\cross_sections\\<stem>), method ('schemagan' or 'tabpfn'), variant (e.g. 'aug_64px_512px' or 'noaug_64px_grid'),
     part (e.g. '1of2' or None), calculate (run the D-Stability Console), console (path to the console exe, None =
     package default).
     Returns a list of (section stem, number of layers, factor of safety or None, error text or None)."""

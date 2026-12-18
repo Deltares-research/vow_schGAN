@@ -21,8 +21,8 @@ the end) and writes to <out-root>/cross_sections/<stem>/1_input/:
     <stem>_input_<v>.png       image of the matrix (white = 0)
     <stem>_frame_<v>.json      frame and the profile CSV used for the ground
   The cross-section figure, tests and Ic profiles are per <a> = "aug" (with the augmented copies) or "noaug"
-  (real tests only). SchemaGAN matrix files (512 columns, per section or window) are per <v> = <a>_<res>,
-  res = "32px" (32 rows) or "64px" (64 rows): 4 combinations; step 2 picks one per run (e.g. aug_64px).
+  (real tests only). SchemaGAN matrix files (512 columns, per section or window) are per <v> = <a>_<res>_512px,
+  res = "32px" (32 rows) or "64px" (64 rows): 4 combinations; step 2 picks one per run (e.g. aug_64px_512px).
   TabPFN grid files are per <v> = <a>_<res>_grid, res = "64px" or "full" (rows of 0.02 m, the sample spacing
   of the tests), always on the whole line (never windowed): columns of X_SPACING_M (0.25 m), wider when the grid
   would exceed TABPFN_MAX_CELLS (cs_data.py); the frame json gives the column width.
@@ -225,7 +225,7 @@ def _write_section(args, guide, row, line, tests, ic_profiles, profile_path, ste
 
         # Input matrix per resolution (one column per test, 0 = no data) plus the files step 2 needs
         for res, res_frame in frames.items():
-            variant = f"{aug}_{res}"
+            variant = f"{aug}_{res}_512px"
             matrix, assignments = build_matrix(v_tests, v_ic, res_frame)
             matrix_file = out_dir / f"{section_stem}_input_{variant}.csv"
             write_matrix_csv(matrix, matrix_file)

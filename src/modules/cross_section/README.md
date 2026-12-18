@@ -121,7 +121,7 @@ Missing ones are not fatal: they are reported (see §6) and left out of the cros
 - `--cs-id` / `--cs-name` can be repeated to select several rows.
 - Takes about half a minute per cross-section.
 
-Step 1 writes six inputs, `<v>` = `<aug|noaug>_<32px|64px|full>`: `aug` = tests copied at the guide distances (§5), `noaug` = tests only; `32px` / `64px` = 32 / 64 rows over the same depth, `full` = native 0.02 m rows (e.g. 608 rows; the frame JSON gives `row_height_m`). Windows are never augmented, so both are identical there. The cross-section figure, `tests_<aug>.csv` and `ic_profiles_<aug>.csv` exist per `aug|noaug`.
+Step 1 writes six inputs, `<v>` = `<aug|noaug>_<32px|64px>_512px` (SchemaGAN, 512 columns per section or window) and `<aug|noaug>_<64px|full>_grid` (TabPFN, whole line, columns in metres, §4b): `aug` = tests copied at the guide distances (§5), `noaug` = tests only; `32px` / `64px` = 32 / 64 rows over the same depth, `full` = native 0.02 m rows (e.g. 608 rows; the frame JSON gives `row_height_m`). Windows are never augmented, so both are identical there. The cross-section figure, `tests_<aug>.csv` and `ic_profiles_<aug>.csv` exist per `aug|noaug`.
 
 Outputs, written to `res\cross_sections\<stem>\1_input\` (`<stem>` = profile file name without `_profile`):
 
@@ -159,10 +159,10 @@ step 1 first (step 2 reads the frame file step 1 writes).
 
 | `--run` | What it does | Output folder |
 |---|---|---|
-| `schemagan` | SchemaGAN prediction (§4a) on the `aug_64px` input: three 32-row windows (stride 16) blended with triangular weights, seed + window number | `2_fill\schemagan_aug_64px\` |
+| `schemagan` | SchemaGAN prediction (§4a) on the `aug_64px_512px` input: three 32-row windows (stride 16) blended with triangular weights, seed + window number | `2_fill\schemagan_aug_64px_512px\` |
 | `tabpfn` | TabPFN regression on cell position in metres (§4b) on the `noaug_full` input, predicted in chunks | `2_fill\tabpfn_noaug_full\` |
-| `tabpfn:aug_32px` | TabPFN on another variant (SchemaGAN refuses `*_full`: it takes 32 rows) | `2_fill\tabpfn_aug_32px\` |
-| `schemagan:aug_32px schemagan:aug_64px` | several runs, one after the other, same `--seed` | one folder each |
+| `tabpfn:aug_64px_grid` | TabPFN on another variant (SchemaGAN refuses `*_grid`: it takes 512 columns) | `2_fill\tabpfn_aug_64px_grid\` |
+| `schemagan:aug_32px_512px schemagan:aug_64px_512px` | several runs, one after the other, same `--seed` | one folder each |
 
 Outputs in `2_fill\<method>_<variant>\` (overwritten on every run), `<run>` = `<method>_<variant>`:
 |---|---|
@@ -209,7 +209,7 @@ few minutes (about 5 min on a 24-core machine); on a GPU about 30 s.
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_cross_section_plot.py
-Get-ChildItem res\cross_sections -Recurse -Filter *_input_aug_32px.csv | ForEach-Object {
+Get-ChildItem res\cross_sections -Recurse -Filter *_input_aug_32px_512px.csv | ForEach-Object {
     .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder $_.Directory.Parent.FullName
 }
 ```
@@ -263,7 +263,7 @@ All files are in `src\modules\cross_section\` unless another path is given.
 | `profile file ... not found` / `found more than once` | `cs_profile` name wrong, or the same file name exists in two folders | fix the name / make it unique |
 | `WARNING: profile points deviate up to ... m` | the profile is not a straight line | check the profile; tests are still projected on A–B |
 | `could not write ...png ... is it open in another program?` | the PNG is open in a viewer | close it and rerun |
-| `Expected exactly one '*_input_aug_32px.csv'` in step 2 | step 1 was not run for that folder | run step 1 first |
+| `Expected exactly one '*_input_aug_32px_512px.csv'` in step 2 | step 1 was not run for that folder | run step 1 first |
 | `PermissionError ... .keras\keras.json` | TensorFlow cannot write to `C:\Users\<you>\.keras` (e.g. run inside a sandboxed tool) | run it in a normal terminal |
 | `Model not found` | `data\models\schemaGAN.h5` missing (checked whenever `schemagan` is in `--run`, before any method runs) | run `src\download_schemagan_model.py` or pass `--model` |
 | `TabPFN requires a one-time license acceptance` | the TabPFN licence was not accepted yet, or no browser could be opened | accept it as described under "TabPFN model" in the [main README](../../../README.md), or set `TABPFN_TOKEN` |
