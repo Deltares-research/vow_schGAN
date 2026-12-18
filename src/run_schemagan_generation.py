@@ -1,4 +1,4 @@
-﻿"""Fill a cross-section input matrix (SchemaGAN or TabPFN) and mask the result above the ground surface.
+"""Fill a cross-section input matrix (SchemaGAN or TabPFN) and mask the result above the ground surface.
 
 Input (from `run_cross_section_plot.py`), in <cs-folder>\\1_input\\ (one set per section; a long
 cross-section split into windows has one set per window, <stem>_1of2_..., <stem>_2of2_...;
@@ -8,7 +8,7 @@ all of them are processed, or one with --part 1of2). Each input exists in two va
     <stem>_frame_<v>.json   frame (top/bottom/cell size) and the profile CSV used for the ground
     (<cs-folder> = <out-root>\\cross_sections\\<stem>, e.g. res\\cross_sections\\cs_O62,7)
 
-Runs (--run, each "method" or "method:variant"; default variant: schemagan -> aug, tabpfn -> noaug):
+Runs (--run, each "method" or "method:variant"; default variant: schemagan -> aug_64px, tabpfn -> noaug_full):
     --run schemagan tabpfn                  SchemaGAN on aug, TabPFN on noaug
     --run schemagan:aug tabpfn:aug tabpfn:noaug   compare TabPFN with and without the copies
 Methods:
@@ -29,7 +29,7 @@ Methods:
 Then, for both:
     mask: keep a cell when its centre is at or below the ground surface (masked = empty / NaN)
 
-Outputs in <cs-folder>\\2_fill\\<method>_<variant>\\ (e.g. 2_fill\\tabpfn_noaug), file prefix <stem>_<method>_<variant>:
+Outputs in <cs-folder>\\2_fill\\<method>_<variant>\\ (e.g. 2_fill\\tabpfn_noaug_full), file prefix <stem>_<method>_<variant>:
     <prefix>_output_raw.csv      32 x 512 Ic straight from the model (no mask)
     <prefix>_output_masked.csv   32 x 512 Ic, empty fields above the ground surface
     <prefix>_output.png          input | raw output | masked output, plus the masked result in m NAP
@@ -93,7 +93,7 @@ TABPFN_INTERVAL = 0.90
 
 
 def parse_runs(tokens):
-    """['schemagan', 'tabpfn:aug'] -> [('schemagan', 'aug'), ('tabpfn', 'aug')] (repeats dropped, order kept)."""
+    """['schemagan', 'tabpfn:aug_32px'] -> [('schemagan', 'aug_64px'), ('tabpfn', 'aug_32px')] (repeats dropped, order kept)."""
     runs = []
     for token in tokens:
         method, _, variant = token.partition(":")
@@ -115,7 +115,7 @@ def _parse_args():
     parser.add_argument("--run", nargs="+", default=["schemagan"], metavar="METHOD[:VARIANT]",
                         help="What to run, one after the other: schemagan, tabpfn, each optionally with the input "
                              "variant such as aug_32px or noaug_full (e.g. --run schemagan:aug_32px tabpfn:noaug_32px). Default variant: "
-                             "schemagan aug_32px, tabpfn noaug_32px. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
+                             "schemagan aug_64px, tabpfn noaug_full. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL,
                         help=f"SchemaGAN .h5 model, only used with schemagan runs (default {DEFAULT_MODEL}).")
     parser.add_argument("--classes-plot-only", action="store_true",
@@ -443,7 +443,7 @@ def redraw_classes(method: str, variant: str, cs_folder: Path, stem: str, frame:
 
     Args:
         method: method name, a key of METHOD_LABELS.
-        variant: input variant of the run, 'aug' or 'noaug'.
+        variant: input variant of the run, e.g. 'aug_64px'.
         cs_folder: cross-section folder holding 2_fill/<method>_<variant>.
         stem: cross-section name used as file prefix, e.g. cs_O62,7.
         frame: cross-section frame from `read_frame`.

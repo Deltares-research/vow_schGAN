@@ -41,3 +41,22 @@ def blend_windows(predictions: list, starts: list, n_rows: int) -> np.ndarray:
         acc[start:start + WINDOW_ROWS] += pred * w[:, None]
         wts[start:start + WINDOW_ROWS] += w
     return acc / wts[:, None]
+
+
+def full_to_rows(full: np.ndarray, frame_full: dict, frame_target: dict, keep: np.ndarray) -> np.ndarray:
+    """Resample a full-resolution Ic matrix to the (coarser) rows of another frame.
+
+    Each target row is the mean of the full rows whose centre falls in it. `keep` is the target frame's ground mask
+    (True = cell kept); masked cells stay NaN so the result matches that frame exactly.
+    Inputs: full (n_full x n_cols, NaN above ground), the two frames, keep (n_target x n_cols).
+    Output: (n_target x n_cols) matrix."""
+    n_target = frame_target["n_rows"]
+    # target row of every full row, from its centre depth below the top
+    depth = (np.arange(full.shape[0]) + 0.5) * frame_full["row_height_m"]
+    target_row = np.minimum((depth // frame_target["row_height_m"]).astype(int), n_target - 1)
+    out = np.full((n_target, full.shape[1]), np.nan)
+    for r in range(n_target):
+        with np.errstate(all="ignore"):  # all-NaN blocks give NaN, handled by `keep`
+            out[r] = np.nanmean(full[target_row == r], axis=0)
+    out[~keep] = np.nan
+    return out
