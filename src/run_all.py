@@ -1,4 +1,4 @@
-﻿"""Run the whole pipeline from one place: edit the settings below, then run
+"""Run the whole pipeline from one place: edit the settings below, then run
 
     .venv\\Scripts\\python.exe src\\run_all.py
 
@@ -16,9 +16,9 @@ from pathlib import Path
 # ============================== SETTINGS ==============================
 SECTIONS = []        # cs_name values from data\cs_guide.csv; [] = every row of the guide
 STEPS = ["input", "fill", "layers"]   # any of "input", "fill", "layers"
-# What to fill: (method, input variant). Variant = <aug|noaug>_<32px|64px|full>: with or without augmented copies, rows of the matrix.
+# What to fill: (method, input variant). schemagan: <aug|noaug>_<32px|64px> (windows); tabpfn: <aug|noaug>_<64px|full>_grid (whole line).
 # TabPFN needs TABPFN_TOKEN (see README).
-RUNS = [("schemagan", "aug_64px"), ("tabpfn", "noaug_full"), ("tabpfn", "noaug_64px")]
+RUNS = [("schemagan", "aug_64px"), ("tabpfn", "noaug_64px_grid")]
 
 SEED = 42                          # None = random
 PART = None                        # only one window of a split section, e.g. "1of2"; None = all

@@ -2,15 +2,17 @@
 
 Input (from `run_cross_section_plot.py`), in <cs-folder>\\1_input\\ (one set per section; a long
 cross-section split into windows has one set per window, <stem>_1of2_..., <stem>_2of2_...;
-all of them are processed, or one with --part 1of2). Each input exists in two variants <v>:
-"aug" (with augmented copies of tests near the line ends) and "noaug" (real tests only):
-    <stem>_input_<v>.csv    32 x 512 matrix, Ic or 0
+all of them are processed by SchemaGAN, or one with --part 1of2). Each input exists in variants <v>:
+"aug" (with augmented copies of tests near the line ends) and "noaug" (real tests only), with 32 or 64 rows
+(SchemaGAN, 512 columns per section / window) or 64 rows / full resolution on a metre grid of the whole line
+(TabPFN, suffix _grid, never windowed):
+    <stem>_input_<v>.csv    Ic matrix, 0 = no data
     <stem>_frame_<v>.json   frame (top/bottom/cell size) and the profile CSV used for the ground
     (<cs-folder> = <out-root>\\cross_sections\\<stem>, e.g. res\\cross_sections\\cs_O62,7)
 
-Runs (--run, each "method" or "method:variant"; default variant: schemagan -> aug_64px, tabpfn -> noaug_full):
-    --run schemagan tabpfn                  SchemaGAN on aug, TabPFN on noaug
-    --run schemagan:aug tabpfn:aug tabpfn:noaug   compare TabPFN with and without the copies
+Runs (--run, each "method" or "method:variant"; default variant: schemagan -> aug_64px, tabpfn -> noaug_64px_grid):
+    --run schemagan tabpfn                  SchemaGAN on aug_64px, TabPFN on noaug_64px_grid
+    --run tabpfn:aug_64px_grid tabpfn:noaug_64px_grid   compare TabPFN with and without the copies
 Methods:
     schemagan
         1. normalise Ic 0..4.3 -> -1..1 (same as the existing pipeline, core.utils.IC_normalization)
@@ -18,7 +20,7 @@ Methods:
            (pix2pix design), so every run gives a slightly different realization; use --seed to reproduce one.
         3. de-normalise back to Ic
     tabpfn
-        TabPFN regression on cell position (column index, row index): fitted on the
+        TabPFN regression on cell position in metres (distance along the line, m NAP): fitted on the
         known cells (Ic != 0), predicts the unknown cells (Ic == 0); the known cells keep their value.
         Point estimate: median of the predictive distribution, softmax temperature 0.9
         (same settings as tabpfn-for-subsurface-schematisation, configs/tabpfn.json).
@@ -29,9 +31,9 @@ Methods:
 Then, for both:
     mask: keep a cell when its centre is at or below the ground surface (masked = empty / NaN)
 
-Outputs in <cs-folder>\\2_fill\\<method>_<variant>\\ (e.g. 2_fill\\tabpfn_noaug_full), file prefix <stem>_<method>_<variant>:
-    <prefix>_output_raw.csv      32 x 512 Ic straight from the model (no mask)
-    <prefix>_output_masked.csv   32 x 512 Ic, empty fields above the ground surface
+Outputs in <cs-folder>\\2_fill\\<method>_<variant>\\ (e.g. 2_fill\\tabpfn_noaug_64px_grid), file prefix <stem>_<method>_<variant>:
+    <prefix>_output_raw.csv      Ic matrix straight from the model (no mask)
+    <prefix>_output_masked.csv   Ic matrix, empty fields above the ground surface
     <prefix>_output.png          input | raw output | masked output, plus the masked result in m NAP
     <prefix>_classes_output.png  the same output in six soil-behaviour classes
                                  (modules/visualization.IC_SOIL_CLASSES: Robertson zones, all Ic < 2.05
@@ -52,7 +54,7 @@ Run from the repository root (TensorFlow needs write access to C:\\Users\\<you>\
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --seed 42
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run tabpfn
 Several runs, one after the other (same --seed):
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run schemagan:aug tabpfn:aug tabpfn:noaug
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run schemagan:aug_64px tabpfn:aug_64px_grid tabpfn:noaug_64px_grid
 Redraw only the class figure from existing outputs (no TensorFlow needed):
     .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --classes-plot-only
 """
@@ -81,10 +83,14 @@ DEFAULT_MODEL = REPO_ROOT / "data" / "models" / "schemaGAN.h5"
 IC_NORMALISATION_MAX = 4.3  # must match core.utils.IC_normalization / reverse_IC_normalization
 # method name (CLI value, output folder and file prefix) -> label used in plot titles and console output
 METHOD_LABELS = {"schemagan": "SchemaGAN", "tabpfn": "TabPFN"}
-# all input variants step 1 writes: <aug|noaug>_<32px|64px|full>
-VARIANTS = [f"{a}_{r}" for a in ("aug", "noaug") for r in ("32px", "64px", "full")]
+# input variants per method (step 1): SchemaGAN reads the 512-column inputs of each section / window,
+# TabPFN reads the whole-line metre grid (suffix _grid)
+VARIANTS = {
+    "schemagan": [f"{a}_{r}" for a in ("aug", "noaug") for r in ("32px", "64px")],
+    "tabpfn": [f"{a}_{r}_grid" for a in ("aug", "noaug") for r in ("64px", "full")],
+}
 # input variant used when a run names only the method: SchemaGAN needs the copies, TabPFN does not
-DEFAULT_VARIANTS = {"schemagan": "aug_64px", "tabpfn": "noaug_full"}
+DEFAULT_VARIANTS = {"schemagan": "aug_64px", "tabpfn": "noaug_64px_grid"}
 # as in tabpfn-for-subsurface-schematisation (configs/tabpfn.json); the v3.5 checkpoint default is 1.0
 TABPFN_SOFTMAX_TEMPERATURE = 0.9
 TABPFN_CHUNK = 20000  # cells per TabPFN predict call, keeps the full-resolution matrix within 4 GB GPU memory
@@ -93,16 +99,14 @@ TABPFN_INTERVAL = 0.90
 
 
 def parse_runs(tokens):
-    """['schemagan', 'tabpfn:aug_32px'] -> [('schemagan', 'aug_64px'), ('tabpfn', 'aug_32px')] (repeats dropped, order kept)."""
+    """['schemagan', 'tabpfn:aug_64px_grid'] -> [('schemagan', 'aug_64px'), ('tabpfn', 'aug_64px_grid')] (repeats dropped, order kept)."""
     runs = []
     for token in tokens:
         method, _, variant = token.partition(":")
         variant = variant or DEFAULT_VARIANTS.get(method, "")
-        if method not in METHOD_LABELS or variant not in VARIANTS:
-            sys.exit(f"Unknown run '{token}': use <method> or <method>:<variant>, method in {list(METHOD_LABELS)}, "
-                     f"variant in {VARIANTS}.")
-        if method == "schemagan" and variant.endswith("_full"):
-            sys.exit(f"Run '{token}': SchemaGAN takes 32 rows, use a 32px or 64px variant.")
+        if method not in METHOD_LABELS or variant not in VARIANTS[method]:
+            sys.exit(f"Unknown run '{token}': use <method> or <method>:<variant>, method in {list(METHOD_LABELS)}; "
+                     f"variants of {method}: {VARIANTS.get(method)}.")
         if (method, variant) not in runs:
             runs.append((method, variant))
     return runs
@@ -114,8 +118,8 @@ def _parse_args():
                         help="Cross-section output folder, e.g. res\\cross_sections\\cs_O62,7 (required)")
     parser.add_argument("--run", nargs="+", default=["schemagan"], metavar="METHOD[:VARIANT]",
                         help="What to run, one after the other: schemagan, tabpfn, each optionally with the input "
-                             "variant such as aug_32px or noaug_full (e.g. --run schemagan:aug_32px tabpfn:noaug_32px). Default variant: "
-                             "schemagan aug_64px, tabpfn noaug_full. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
+                             "variant (schemagan: aug_32px, aug_64px, noaug_32px, noaug_64px; tabpfn: aug_64px_grid, noaug_64px_grid, aug_full_grid, noaug_full_grid; e.g. --run schemagan:aug_32px tabpfn:noaug_full_grid). Default variant: "
+                             "schemagan aug_64px, tabpfn noaug_64px_grid. Outputs go to <cs-folder>\\2_fill\\<method>_<variant>.")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL,
                         help=f"SchemaGAN .h5 model, only used with schemagan runs (default {DEFAULT_MODEL}).")
     parser.add_argument("--classes-plot-only", action="store_true",
@@ -146,6 +150,17 @@ def section_stems(folder: Path, part):
     if not stems:
         sys.exit(f"No *_input_aug_32px.csv{' for part ' + part if part else ''} in {folder}. "
                  "Run src\\run_cross_section_plot.py first.")
+    return stems
+
+
+def run_stems(folder: Path, method: str, variant: str, part):
+    """Sections to fill for one run: SchemaGAN every window of the line (or the whole line); TabPFN the one whole-line grid."""
+    if method == "schemagan":
+        return section_stems(folder, part)
+    suffix = f"_input_{variant}.csv"
+    stems = [p.name[: -len(suffix)] for p in folder.glob(f"*{suffix}")]
+    if not stems:
+        sys.exit(f"No *{suffix} in {folder}. Run src\\run_cross_section_plot.py first.")
     return stems
 
 
@@ -180,7 +195,7 @@ def plot_result(input_m, raw, masked, frame, ground, title, path, method_label="
         mesh = ax.imshow(data, cmap="viridis", norm=norm, aspect="auto", interpolation="nearest", extent=extent_idx)
         ax.set_title(label, fontsize=10)
         ax.set_ylabel("row")
-        ax.set_xticks(np.arange(0, frame["n_cols"] + 1, 64))
+        ax.set_xticks(np.linspace(0, frame["n_cols"] - 1, 9).astype(int))
     for col in np.flatnonzero((input_m != 0).any(axis=0)):
         axes[1].plot([col], [-0.5], marker="v", markersize=5, color="black", clip_on=False)
 
@@ -236,7 +251,7 @@ def plot_classes(raw, masked, frame, ground, title, path, method_label="SchemaGA
               extent=(-0.5, frame["n_cols"] - 0.5, frame["n_rows"] - 0.5, -0.5))
     ax.set_title(f"{method_label} output (raw, no mask)", fontsize=10, pad=14)
     ax.set_ylabel("row")
-    ax.set_xticks(np.arange(0, frame["n_cols"] + 1, 64))
+    ax.set_xticks(np.linspace(0, frame["n_cols"] - 1, 9).astype(int))
     for c in frame["data_columns"]:
         ax.plot([c["column"]], [-0.5], marker="v", markersize=5, clip_on=False,
                 color="dimgray" if c["augmented"] else "black")
@@ -299,7 +314,7 @@ def plot_uncertainty(width_raw: npt.NDArray[np.float64], width_masked: npt.NDArr
               extent=(-0.5, frame["n_cols"] - 0.5, frame["n_rows"] - 0.5, -0.5))
     ax.set_title(f"Width of the {level} prediction interval (raw, no mask)", fontsize=10, pad=14)
     ax.set_ylabel("row")
-    ax.set_xticks(np.arange(0, frame["n_cols"] + 1, 64))
+    ax.set_xticks(np.linspace(0, frame["n_cols"] - 1, 9).astype(int))
     for c in frame["data_columns"]:
         ax.plot([c["column"]], [-0.5], marker="v", markersize=5, clip_on=False,
                 color="dimgray" if c["augmented"] else "black")
@@ -480,7 +495,7 @@ def run_method(method: str, variant: str, input_m: npt.NDArray[np.float64], cs_f
     out_folder = cs_folder / "2_fill" / run
     prefix = f"{stem}_{run}"
 
-    # Model step: each method returns `raw`, the full 32 x 512 Ic matrix, unmasked;
+    # Model step: each method returns `raw`, the full Ic matrix, unmasked;
     # TabPFN also returns the prediction interval bounds (SchemaGAN has none: one realization, no distribution)
     bounds = None
     if method == "schemagan":
@@ -530,12 +545,11 @@ def main():
     # this step reads it and writes 2_fill/<method>_<variant>, so the runs never overwrite each other
     cs_folder = args.cs_folder
     folder = cs_folder / "1_input"
-    stems = section_stems(folder, args.part)
 
     # Shortcut: redraw the class figures from existing outputs, no model needed
     if args.classes_plot_only:
-        for stem in stems:
-            for method, variant in runs:
+        for method, variant in runs:
+            for stem in run_stems(folder, method, variant, args.part):
                 frame = read_frame(folder / f"{stem}_frame_{variant}.json")
                 ground = ground_at_columns(folder / frame["profile_csv"], frame)
                 redraw_classes(method, variant, cs_folder, stem, frame, ground)
@@ -548,14 +562,14 @@ def main():
     if any(method == "schemagan" for method, _ in runs) and not args.model.exists():
         sys.exit(f"Model not found: {args.model}")
 
-    # Every section (window) is filled with every run
-    for stem in stems:
-        print(f"\n=== {stem} ===")
-        for method, variant in runs:
+    # Every run fills its own sections: SchemaGAN every window, TabPFN the whole line at once
+    for method, variant in runs:
+        for stem in run_stems(folder, method, variant, args.part):
+            print(f"\n=== {stem} ({method}_{variant}) ===")
             frame = read_frame(folder / f"{stem}_frame_{variant}.json")
             ground = ground_at_columns(folder / frame["profile_csv"], frame)
 
-            # Input matrix (32 x 512 Ic, 0 = no data) must match the frame from step 1
+            # Input matrix (Ic, 0 = no data) must match the frame from step 1
             input_m = np.loadtxt(folder / f"{stem}_input_{variant}.csv", delimiter=",")
             if input_m.shape != (frame["n_rows"], frame["n_cols"]):
                 sys.exit(f"Input matrix shape {input_m.shape} does not match the frame {(frame['n_rows'], frame['n_cols'])}")
