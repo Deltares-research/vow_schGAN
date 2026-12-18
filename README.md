@@ -7,12 +7,12 @@ cross-sections with [SchemaGAN](https://zenodo.org/records/13143431):
    synthetic CPT-like soil behaviour index (Ic) profiles, using digitised NEN 5104
    classification triangles.
 2. **Cross-section → SchemaGAN.** CPTs and boreholes along a profile line are placed in a
-   32 × 512 SchemaGAN input matrix. SchemaGAN, or TabPFN as an alternative, fills the gaps.
+   32 or 64 rows × 512 SchemaGAN input matrix (or a whole-line metre grid for TabPFN). SchemaGAN, or TabPFN as an alternative, fills the gaps.
    The result is masked at the ground surface and plotted in soil classes.
 
 ```
 BRO borehole XML ──► synthetic Ic ─┐
-                                   ├─► SchemaGAN input (32×512) ──► SchemaGAN / TabPFN ──► masked Ic + soil-class plots
+                                   ├─► SchemaGAN input (32/64×512) ──► SchemaGAN / TabPFN ──► masked Ic + soil-class plots
 CPT (.gef / BRO XML) ──► Ic ───────┘        (one per cross-section)
 ```
 
@@ -138,18 +138,19 @@ The example folder has exactly the input layout, so you can use it as a template
 
 ### TabPFN instead of, or next to, SchemaGAN
 
-`run_schemagan_generation.py --method` selects how the gaps are filled. Give several methods to run
+`run_schemagan_generation.py --run` selects how the gaps are filled (`method` or `method:variant`). Give several runs to run
 them one after the other on the same input:
 
 ```powershell
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --method tabpfn
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --run schemagan tabpfn:aug_32px tabpfn --seed 42
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --run tabpfn
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --run schemagan tabpfn:aug_64px_grid tabpfn --seed 42
 ```
 
-Each method writes to its own folder (`2_schemagan\`, `2_tabpfn\`) with the same file names, prefixed
-with the method. How TabPFN fills the matrix:
+Each run writes to its own folder (`2_fill\schemagan_aug_64px_512px\`, `2_fill\tabpfn_noaug_64px_grid\`, ...) with the same file names, prefixed
+with the run. SchemaGAN works on 512-column inputs (`..._512px`, split into windows on long sections); TabPFN works on one
+whole-line input on a metre grid (`..._grid`, no windows). How TabPFN fills the matrix:
 
-- TabPFN is used as a regressor. The features are each cell's column index and row index, and the
+- TabPFN is used as a regressor. The features are each cell's position in metres (distance along the line, m NAP), and the
   target is Ic.
 - It is trained on the known cells (Ic ≠ 0) and predicts the empty cells (Ic = 0). The known cells
   keep their input value.
