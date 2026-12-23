@@ -26,7 +26,7 @@ Build subsurface schematisations of dike cross-sections with SchemaGAN (VOW proj
 - Fixed design decisions for cross-sections are listed in `src/modules/cross_section/README.md` §5.
 - No pytest suite. Validation scripts print `[PASS]/[FAIL]`: `src/modules/NEN_graph/verify_*.py`.
 - `src/legacy_2025/` is the 2025 CPT pipeline (own `config.py`, `core/`, `modules/`); run it in its own process
-  (its `modules` package name clashes with `src/modules`). `src/archive/` holds old scripts with machine-specific paths.
+  (its `modules` package name clashes with `src/modules`).
 
 ## Docs
 `README.md`, `src/modules/cross_section/README.md`, `src/modules/NEN_graph/README.md`, `handover_nen_to_ic/HANDOVER.md`.

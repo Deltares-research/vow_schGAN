@@ -219,7 +219,6 @@ src\
   tools\                        borehole / CPT helper scripts (borehole -> Ic, pairs, BRO coordinates)
   dam\                          DAM comparison scripts (baseline FoS, coverage)
   legacy_2025\                  2025 CPT pipeline (own config.py, core\, modules\)
-  archive\                      old standalone scripts (hard-coded paths, not maintained)
 handover_nen_to_ic\             handover notes of the NEN → Ic work
 ```
 
