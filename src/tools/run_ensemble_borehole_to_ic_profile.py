@@ -5,7 +5,7 @@ mapping, Ic evaluation, Lengkeek reference) unchanged; only the ensembling,
 comparison, and plotting are new. No pytest/framework - plain checks below.
 
 Run with:
-    .venv/Scripts/python.exe src/run_ensemble_borehole_to_ic_profile.py ^
+    .venv/Scripts/python.exe src/tools/run_ensemble_borehole_to_ic_profile.py ^
         --cpt-xml <path/to/CPT....xml> ^
         --borehole-xml <path/to/BHR....xml> ^
         [--output-dir <folder>] [--n-realizations 20] [--base-seed 42]
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # add src/ to sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # add src/ to sys.path
 
 from modules.borehole_ic.ensemble import align_reference_to_grid, build_ensemble, summarize_comparison
 from modules.borehole_ic.lengkeek_reference import LENGKEEK_IMPLEMENTATION_NOTE, build_reference_lengkeek_profile

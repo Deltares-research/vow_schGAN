@@ -115,7 +115,7 @@ def run_mosaic_creation(
         logger.info(f"Mosaic CSV saved: {mosaic_csv}")
 
         # Create visualization
-        mosaic_png = mosaic_folder / f"{mosaic_prefix}_mosaic.svg"
+        mosaic_png = mosaic_folder / f"{mosaic_prefix}_mosaic.png"
         logger.info(f"Creating mosaic visualization: {mosaic_png}")
 
         # Set visualization parameters
@@ -126,8 +126,8 @@ def run_mosaic_creation(
             ic_boundaries_val = None
         else:
             if create_colormap_func:
-                #cmap_val, vmin_val, vmax_val = create_colormap_func()
-                cmap_val, vmin_val, vmax_val = "viridis", 1.3, 4.2
+                # Six soil classes of IC_SOIL_CLASSES (the 2025 report used viridis here)
+                cmap_val, vmin_val, vmax_val = create_colormap_func()
             else:
                 cmap_val, vmin_val, vmax_val = "viridis", 1.3, 4.2
             colorbar_label = "IC Value"

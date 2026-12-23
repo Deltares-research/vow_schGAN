@@ -6,7 +6,7 @@ Steps (switch them on or off in STEPS), per cross-section of the guide:
     "input"    run_cross_section_plot.py      cross-section plot + model inputs (aug/noaug; SchemaGAN 512px, TabPFN grid) -> 1_input
     "fill"     run_schemagan_generation.py    SchemaGAN / TabPFN fill, one folder per run          -> 2_fill\\<method>_<variant>
     "layers"   modules.cross_section.cs_layers  soil layers + D-Stability model                    -> 3_layers
-All outputs: res\\cross_sections\\<stem>\\. A section that fails is reported and the run continues.
+All outputs: res\\benchmark\\cross_sections\\<stem>\\. A section that fails is reported and the run continues.
 """
 
 import subprocess
@@ -51,7 +51,7 @@ def main():
     for row in guide.itertuples():
         name = row.cs_name.strip()
         stem = Path(row.cs_profile).stem.removesuffix("_profile")
-        cs_folder = REPO_ROOT / "res" / "cross_sections" / stem
+        cs_folder = REPO_ROOT / "res" / "benchmark" / "cross_sections" / stem
         print(f"\n################ {name}  ({cs_folder}) ################")
 
         # Step 1 may exit with code 1 on harmless GEF warnings, so success is judged by the files it wrote

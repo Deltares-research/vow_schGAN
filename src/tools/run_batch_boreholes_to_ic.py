@@ -18,7 +18,7 @@ Only names with no recognisable main noun are left as NaN gaps. A failure on
 one borehole is recorded in the summary and does not stop the batch.
 
 Run with:
-    .venv/Scripts/python.exe src/run_batch_boreholes_to_ic.py ^
+    .venv/Scripts/python.exe src/tools/run_batch_boreholes_to_ic.py ^
         --input-dir <folder with BHR*.xml> ^
         --output-dir <folder for synthetic profiles>
 """
@@ -34,7 +34,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # add src/ to sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # add src/ to sys.path
 
 from modules.borehole_ic.composition_sampling import RANDOM_SEED  # noqa: E402
 from modules.borehole_ic.plotting import plot_borehole_synthetic_ic  # noqa: E402

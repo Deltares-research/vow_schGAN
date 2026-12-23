@@ -28,7 +28,7 @@ import tempfile
 import shutil
 
 # Add project root to path for config import
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
 
 # Suppress TensorFlow warnings

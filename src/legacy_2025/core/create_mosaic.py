@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 import sys
 
 # Add parent directory to path for config import
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
 
 # =============================================================================
@@ -432,6 +432,10 @@ def plot_mosaic(
     cbar.ax.tick_params(labelsize=config.PLOT_FONT_SIZE)
     cbar.set_label(colorbar_label, fontsize=config.PLOT_FONT_SIZE)
 
+    # Class boundaries as colour bar ticks (the six classes of IC_SOIL_CLASSES)
+    if hasattr(cmap, "set_under"):
+        cbar.set_ticks([1.0, 2.05, 2.6, 2.95, 3.3, 3.6, 4.5])
+
     # Set custom ticks at color boundaries if provided
     # if ic_boundaries is not None:
     #     cbar.set_ticks(list(ic_boundaries))
@@ -492,7 +496,7 @@ def plot_mosaic(
         fontsize=config.PLOT_FONT_SIZE,
     )
     plt.tight_layout()
-    plt.savefig(out_png, dpi=800, bbox_inches="tight")
+    plt.savefig(out_png, dpi=150, bbox_inches="tight")
     plt.close()
     print(f"    High-res mosaic saved (DPI=800): {out_png.name}")
 

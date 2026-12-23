@@ -124,7 +124,7 @@ Missing ones are not fatal: they are reported (see §6) and left out of the cros
 
 Step 1 writes eight inputs, `<v>` = `<aug|noaug>_<32px|64px>_512px` (SchemaGAN, 512 columns per section or window) and `<aug|noaug>_<64px|full>_grid` (TabPFN, whole line, columns in metres, §4b): `aug` = tests copied at the guide distances (§5), `noaug` = tests only; `32px` / `64px` = 32 / 64 rows over the same depth, `full` = native 0.02 m rows (e.g. 608 rows; the frame JSON gives `row_height_m`). Windows are never augmented, so both are identical there. The cross-section figure, `tests_<aug>.csv` and `ic_profiles_<aug>.csv` exist per `aug|noaug`.
 
-Outputs, written to `res\cross_sections\<stem>\1_input\` (`<stem>` = profile file name without `_profile`):
+Outputs, written to `res\benchmark\cross_sections\<stem>\1_input\` (`<stem>` = profile file name without `_profile`):
 
 | File | Content |
 |---|---|
@@ -149,7 +149,7 @@ Outputs, written to `res\cross_sections\<stem>\1_input\` (`<stem>` = profile fil
 ## 4. Step 2 – fill the matrix (SchemaGAN or TabPFN) and mask
 
 ```powershell
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5"
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\benchmark\cross_sections\cs_O63,5"
 ```
 
 `--cs-folder` is the cross-section output folder; the script reads its `1_input\` and
@@ -197,7 +197,7 @@ TabPFN has no fixed matrix size, so it gets its own inputs (`<aug|noaug>_<64px|f
 - **Limit:** a test closer to another than one column is dropped as "same column" (step 1 prints it); on a long `full` grid that is within about 8 m.
 
 ```powershell
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --run tabpfn
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\benchmark\cross_sections\cs_O63,5" --run tabpfn
 ```
 
 - Each cell is described by its position in metres; the target is its Ic.
@@ -214,7 +214,7 @@ few minutes (about 5 min on a 24-core machine); on a GPU about 30 s.
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_cross_section_plot.py
-Get-ChildItem res\cross_sections -Recurse -Filter *_input_aug_32px_512px.csv | ForEach-Object {
+Get-ChildItem res\benchmark\cross_sections -Recurse -Filter *_input_aug_32px_512px.csv | ForEach-Object {
     .\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder $_.Directory.Parent.FullName
 }
 ```
@@ -224,8 +224,8 @@ Add `--run tabpfn` or `--run schemagan tabpfn:aug_64px_grid` to the second comma
 ### Redraw only the class figure (no model needed)
 
 ```powershell
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --classes-plot-only
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O63,5" --classes-plot-only --run schemagan tabpfn
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\benchmark\cross_sections\cs_O63,5" --classes-plot-only
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\benchmark\cross_sections\cs_O63,5" --classes-plot-only --run schemagan tabpfn
 ```
 
 This reads the existing output CSVs of each given run (default `schemagan`).

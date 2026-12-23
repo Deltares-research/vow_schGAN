@@ -19,7 +19,7 @@ borehole grid by elevation (m NAP) and compare. Outputs in --output-dir:
     plots/*.png                    pooled scatter, error per class / per pair, zone confusion, histogram
 
 Run with:
-    .venv/Scripts/python.exe src/run_pair_evaluation.py ^
+    .venv/Scripts/python.exe src/tools/run_pair_evaluation.py ^
         --pairs-csv <pairs.csv> --cpt-dir <CPT folder> --borehole-dir <borehole folder> ^
         --output-dir <folder> [--n-realizations 20] [--base-seed 42] [--limit N]
 """
@@ -37,7 +37,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # add src/ to sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # add src/ to sys.path
 
 from modules.borehole_ic import evaluation_plots  # noqa: E402
 from modules.borehole_ic.file_lookup import find_file, index_files  # noqa: E402

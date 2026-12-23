@@ -132,7 +132,7 @@ data\                              INPUT
   raw\cpts\                        CPT .gef or BRO .xml
   raw\boreholes\                   BRO borehole .xml (BHR...)
   models\schemaGAN.h5              downloaded model
-res\cross_sections\<name>\         OUTPUT
+res\benchmark\cross_sections\<name>\  OUTPUT
   1_input\  2_fill\<method>_<variant>\  3_layers\
 ```
 
@@ -140,7 +140,7 @@ Then run:
 
 ```powershell
 .\.venv\Scripts\python.exe src\run_cross_section_plot.py --cs-id 1
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7"
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\benchmark\cross_sections\cs_O62,7"
 ```
 
 The example folder has exactly the input layout, so you can use it as a template
@@ -152,8 +152,8 @@ The example folder has exactly the input layout, so you can use it as a template
 them one after the other on the same input:
 
 ```powershell
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --run tabpfn
-.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\cross_sections\cs_O62,7" --run schemagan tabpfn:aug_64px_grid tabpfn --seed 42
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\benchmark\cross_sections\cs_O62,7" --run tabpfn
+.\.venv\Scripts\python.exe src\run_schemagan_generation.py --cs-folder "res\benchmark\cross_sections\cs_O62,7" --run schemagan tabpfn:aug_64px_grid tabpfn --seed 42
 ```
 
 Each run writes to its own folder (`2_fill\schemagan_aug_64px_512px\`, `2_fill\tabpfn_noaug_64px_grid\`, ...) with the same file names, prefixed
@@ -207,7 +207,6 @@ chosen cross-section, and ends with a summary. A section that fails does not sto
 ## 5. Repository layout
 
 ```
-config.py                       settings of the legacy pipeline (see below)
 requirements.txt                pinned environment (Python 3.10)
 example\                        bundled example inputs (public BRO data)
 src\
@@ -217,22 +216,32 @@ src\
     borehole_ic\                BRO XML reading, NEN composition sampling, Ic profiles
     NEN_graph\                  NEN 5104 triangle geometry, Ic mapping, plots
     visualization.py            Ic soil-class colours (IC_SOIL_CLASSES)
-    preprocessing\, generation\, postprocessing\, validation.py   legacy pipeline
-  core\                         legacy pipeline implementations
+  tools\                        borehole / CPT helper scripts (borehole -> Ic, pairs, BRO coordinates)
+  dam\                          DAM comparison scripts (baseline FoS, coverage)
+  legacy_2025\                  2025 CPT pipeline (own config.py, core\, modules\)
   archive\                      old standalone scripts (hard-coded paths, not maintained)
 handover_nen_to_ic\             handover notes of the NEN → Ic work
 ```
 
-### Legacy CPT-only pipeline
+### 2025 pipeline (`src\legacy_2025`)
 
-`src\main_processing.py` with `config.py` is the earlier CPT-only pipeline:
+`main_processing.py` with `config.py` is the 2025 CPT pipeline:
 - sections of N CPTs at 64 px;
-- mosaic;
+- mosaic with vertical and horizontal overlap;
 - boundary enhancement;
 - uncertainty and leave-out validation.
 
-It still works, but its paths in `config.py` (and the `__main__` blocks in `src\core\`) point to
-the author's machine. Edit them before use. The cross-section workflow above does not use it.
+The 2025-method SchemaGAN mosaic of a line in `data\cs_guide.csv`, drawn with the six current soil classes,
+is made with:
+
+```
+.venv\Scripts\python.exe src\legacy_2025\run_2025_mosaic.py Of_paral Wf_paral Ob_paral Wb_paral
+```
+
+Output: `res\benchmark\cross_sections\cs_x\2_fill\schemagan_2025ver\cs_x_mosaic_2025ver.png/.csv`.
+The other legacy entry points (`main_processing.py`, `structural_uncertainty.py`) still use the author's
+machine paths in `config.py`. Run the legacy code in its own process, because its `modules` package has the
+same name as `src\modules`.
 
 ---
 

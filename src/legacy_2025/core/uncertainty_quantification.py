@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 # Add parent directory to path for config import
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
 
 import numpy as np

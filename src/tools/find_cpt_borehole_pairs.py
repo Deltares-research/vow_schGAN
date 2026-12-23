@@ -11,7 +11,7 @@ One CPT may appear with several boreholes (and vice versa); use
 --nearest-only to keep only the closest CPT for each borehole.
 
 Run with:
-    .venv/Scripts/python.exe src/find_cpt_borehole_pairs.py ^
+    .venv/Scripts/python.exe src/tools/find_cpt_borehole_pairs.py ^
         --cpt-csv <cpt_coords.csv> --borehole-csv <borehole_coords.csv> ^
         --output-csv <pairs.csv> [--max-distance 3] [--nearest-only]
 """

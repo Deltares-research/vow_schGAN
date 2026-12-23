@@ -19,9 +19,7 @@ import json
 import logging
 from pathlib import Path
 
-# Add parent directory to path for config import
-sys.path.insert(0, str(Path(__file__).parent.parent))
-# Add src directory to path for core and modules packages
+# Add this folder to the path: config, core and modules (the 2025 packages) live next to this script
 sys.path.insert(0, str(Path(__file__).parent))
 
 # Import configuration
@@ -112,7 +110,8 @@ def main():
     coords_csv = folders["1_coords"] / "cpt_coordinates.csv"
 
     try:
-        run_coordinate_extraction(config.CPT_FOLDER, coords_csv)
+        if config.RUN_STEP_1_GET_COORDS:
+            run_coordinate_extraction(config.CPT_FOLDER, coords_csv)
     except Exception as e:
         logger.error(f"Failed to extract coordinates: {e}")
         return

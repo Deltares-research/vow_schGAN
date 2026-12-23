@@ -6,7 +6,7 @@ location. Files without coordinates or that cannot be parsed are skipped and
 reported at the end.
 
 Run with:
-    .venv/Scripts/python.exe src/extract_bro_xml_coords.py --input-dir <folder with *.xml> --output-csv <file.csv>
+    .venv/Scripts/python.exe src/tools/extract_bro_xml_coords.py --input-dir <folder with *.xml> --output-csv <file.csv>
 """
 
 import argparse
@@ -14,7 +14,7 @@ import csv
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # add src/ to sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # add src/ to sys.path
 
 from modules.borehole_ic.xml_readers import read_cpt_xml_metadata  # noqa: E402  (reads id + RD coords of any BRO XML)
 

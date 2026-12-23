@@ -44,7 +44,7 @@ Inputs (defaults; --data-root moves them all):
     <data-root>/raw/cpts/               <data-root>/raw/boreholes/
 Nothing is ever written under <data-root>.
 
-Run with (defaults: data-root = data/, out-root = res/):
+Run with (defaults: data-root = data/, out-root = res/benchmark/):
     .venv/Scripts/python.exe src/run_cross_section_plot.py [--cs-id 1] [--cs-name "62,7"]
 """
 
@@ -83,7 +83,7 @@ STRAIGHTNESS_WARNING_M = 1.0
 def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data-root", type=Path, default=REPO_ROOT / "data", help="Input root (default data/).")
-    parser.add_argument("--out-root", type=Path, default=REPO_ROOT / "res", help="Output root (default res/).")
+    parser.add_argument("--out-root", type=Path, default=REPO_ROOT / "res" / "benchmark", help="Output root (default res/benchmark/).")
     parser.add_argument("--cs-guide", type=Path, default=None, help="Cross-section guide CSV (default <data-root>/cs_guide.csv).")
     parser.add_argument("--cs-id", action="append", help="Only this cs_id (repeatable). Default: all rows.")
     parser.add_argument("--cs-name", action="append", help="Only this cs_name (repeatable). Default: all rows.")

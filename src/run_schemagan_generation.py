@@ -8,7 +8,7 @@ all of them are processed by SchemaGAN, or one with --part 1of2). Each input exi
 (TabPFN, suffix _grid, never windowed):
     <stem>_input_<v>.csv    Ic matrix, 0 = no data
     <stem>_frame_<v>.json   frame (top/bottom/cell size) and the profile CSV used for the ground
-    (<cs-folder> = <out-root>\\cross_sections\\<stem>, e.g. res\\cross_sections\\cs_O62,7)
+    (<cs-folder> = <out-root>\\cross_sections\\<stem>, e.g. res\\benchmark\\cross_sections\\cs_O62,7)
 
 Runs (--run, each "method" or "method:variant"; default variant: schemagan -> aug_64px_512px, tabpfn -> noaug_64px_grid):
     --run schemagan tabpfn                  SchemaGAN on aug_64px_512px, TabPFN on noaug_64px_grid
@@ -50,13 +50,13 @@ schemagan only, for a split cross-section, once every window has its output (nam
     (no mosaic for tabpfn: it has no limit on the number of data columns)
 
 Run from the repository root (TensorFlow needs write access to C:\\Users\\<you>\\.keras):
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7"
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --seed 42
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run tabpfn
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\benchmark\\cross_sections\\cs_O62,7"
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\benchmark\\cross_sections\\cs_O62,7" --seed 42
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\benchmark\\cross_sections\\cs_O62,7" --run tabpfn
 Several runs, one after the other (same --seed):
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --run schemagan:aug_64px_512px tabpfn:aug_64px_grid tabpfn:noaug_64px_grid
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\benchmark\\cross_sections\\cs_O62,7" --run schemagan:aug_64px_512px tabpfn:aug_64px_grid tabpfn:noaug_64px_grid
 Redraw only the class figure from existing outputs (no TensorFlow needed):
-    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --classes-plot-only
+    .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\benchmark\\cross_sections\\cs_O62,7" --classes-plot-only
 """
 
 import argparse
@@ -115,7 +115,7 @@ def parse_runs(tokens):
 def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cs-folder", type=Path, default=None,
-                        help="Cross-section output folder, e.g. res\\cross_sections\\cs_O62,7 (required)")
+                        help="Cross-section output folder, e.g. res\\benchmark\\cross_sections\\cs_O62,7 (required)")
     parser.add_argument("--run", nargs="+", default=["schemagan"], metavar="METHOD[:VARIANT]",
                         help="What to run, one after the other: schemagan, tabpfn, each optionally with the input "
                              "variant (schemagan: aug_32px_512px, aug_64px_512px, noaug_32px_512px, noaug_64px_512px; tabpfn: aug_64px_grid, noaug_64px_grid, aug_full_grid, noaug_full_grid; e.g. --run schemagan:aug_32px_512px tabpfn:noaug_full_grid). Default variant: "
@@ -133,11 +133,11 @@ def _parse_args():
     args = parser.parse_args()
     # Without --cs-folder, show an example and the available sections instead of a bare argparse error
     if args.cs_folder is None:
-        available = sorted(p.name for p in (REPO_ROOT / "res" / "cross_sections").glob("cs_*"))
+        available = sorted(p.name for p in (REPO_ROOT / "res" / "benchmark" / "cross_sections").glob("cs_*"))
         parser.exit(2, "error: --cs-folder is required (the output folder of step 1 for one cross-section).\n"
                        "Example:\n"
-                       '  .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\cross_sections\\cs_O62,7" --seed 42\n'
-                       f"Available in res\\cross_sections: {', '.join(available) or 'none yet (run run_cross_section_plot.py first)'}\n")
+                       '  .venv\\Scripts\\python.exe src\\run_schemagan_generation.py --cs-folder "res\\benchmark\\cross_sections\\cs_O62,7" --seed 42\n'
+                       f"Available in res\\benchmark\\cross_sections: {', '.join(available) or 'none yet (run run_cross_section_plot.py first)'}\n")
     args.runs = parse_runs(args.run)
     return args
 
@@ -588,8 +588,8 @@ def main():
 
             run_method(method, variant, input_m, cs_folder, stem, frame, ground, args.model, args.seed)
 
-    # Windows of a split cross-section are joined into one mosaic (SchemaGAN runs only)
-    for method, variant in runs:
+        # Windows of a split cross-section are joined into one mosaic as soon as this SchemaGAN run has all its
+        # windows, so TabPFN runs later in the list do not delay it
         if method == "schemagan":
             make_mosaic(folder, cs_folder, method, variant)
 

@@ -4,7 +4,7 @@ Prototype script (no pytest) - CLI arguments select the input BRO XML files
 and the output folder; no personal data paths are hard-coded here.
 
 Run with:
-    .venv/Scripts/python.exe src/run_borehole_to_ic_profile.py ^
+    .venv/Scripts/python.exe src/tools/run_borehole_to_ic_profile.py ^
         --cpt-xml <path/to/CPT....xml> ^
         --borehole-xml <path/to/BHR....xml> [<path/to/BHR....xml> ...] ^
         [--output-dir <folder>]
@@ -19,7 +19,7 @@ import math
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # add src/ to sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # add src/ to sys.path
 
 from modules.borehole_ic.lengkeek_reference import LENGKEEK_IMPLEMENTATION_NOTE, build_reference_lengkeek_profile
 from modules.borehole_ic.plotting import plot_three_panel, plot_triangle_samples
