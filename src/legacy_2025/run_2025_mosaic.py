@@ -1,8 +1,10 @@
 """Build the 2025-method SchemaGAN mosaic of cross-sections listed in data\\cs_guide.csv.
 
-The 2025 pipeline (main_processing.py, steps 1-6) is used unchanged: CPT data compressed to 64 px, 32-row depth
+The 2025 pipeline (main_processing.py, steps 1-6) is used with one change: no cropping at the top. The window starts at
+the highest CPT / borehole top and lower tops get Ic = 0 above them (2025 cut everything at the lowest top). The six
+soil classes of IC_SOIL_CLASSES are used for the colours.
+Pipeline: CPT data compressed to 64 px, 32-row depth
 windows with 50 % vertical overlap, 6 CPTs per section with 2 shared, 10 % padding, weighted-average blending.
-Only the colour scale differs from 2025: the six soil classes of IC_SOIL_CLASSES.
 
 Inputs : data\\cs_guide.csv. CPT lines (names CPT...) are read from data\\raw\\cpts\\*.gef; borehole lines (names BHR...)
          from the Ic profiles that step 1 of the 2026 pipeline wrote (res\\benchmark\\cross_sections\\cs_x\\1_input).
@@ -24,7 +26,7 @@ sys.path.insert(0, str(HERE))
 
 import config  # noqa: E402
 import main_processing  # noqa: E402
-from core.extract_data import compress_cpt_data, equalize_depth, equalize_top, save_cpt_to_csv  # noqa: E402
+from core.extract_data import compress_cpt_data, equalize_depth, fill_top_with_zeros, save_cpt_to_csv  # noqa: E402
 
 
 def write_borehole_inputs(input_dir: Path, out_dir: Path):
@@ -45,10 +47,11 @@ def write_borehole_inputs(input_dir: Path, out_dir: Path):
         t = tests[tests["name"] == name].iloc[0]
         coords.append({"name": name, "x": t["x"], "y": t["y"], "fixed": "FALSE"})
 
-    # Same sequence as the 2025 step 2: equalise top and bottom, compress to 64 px with the mean
-    y_top = min(c["depth_max"] for c in data_cpts)
+    # Same sequence as the 2025 step 2, without cropping: the window starts at the highest top (lower tops get Ic = 0
+    # above them), equalise the bottom, compress to 64 px with the mean
+    y_top = max(c["depth_max"] for c in data_cpts)
     y_bottom = min(c["depth_min"] for c in data_cpts)
-    compressed = compress_cpt_data(equalize_depth(equalize_top(data_cpts), y_bottom), method="mean", n_pixels=64)
+    compressed = compress_cpt_data(equalize_depth(fill_top_with_zeros(data_cpts), y_bottom), method="mean", n_pixels=64)
 
     (out_dir / "1_coords").mkdir(parents=True, exist_ok=True)
     pd.DataFrame(coords).to_csv(out_dir / "1_coords" / "cpt_coordinates.csv", index=False)

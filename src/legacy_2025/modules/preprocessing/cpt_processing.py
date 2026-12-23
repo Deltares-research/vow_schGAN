@@ -62,14 +62,15 @@ def run_cpt_data_processing(
 
     # Find depth limits and equalize
     original_data_cpts = [cpt.copy() for cpt in data_cpts]
-    lowest_max_depth = min(cpt["depth_max"] for cpt in data_cpts)
+    # No cropping: the window starts at the highest top and CPTs with a lower top get Ic = 0 above their own top
+    # (2025 cut all CPTs at the lowest top). The ground mask is applied later, from the elevation profile.
+    lowest_max_depth = max(cpt["depth_max"] for cpt in data_cpts)
     lowest_min_depth = min(cpt["depth_min"] for cpt in data_cpts)
 
     logger.info(f"Depth range: {lowest_max_depth:.3f} to {lowest_min_depth:.3f} m")
 
     # Process data
-    #equalized_top_cpts = fill_top_with_zeros(original_data_cpts)
-    equalized_top_cpts = equalize_top(original_data_cpts)
+    equalized_top_cpts = fill_top_with_zeros(original_data_cpts)
     equalized_depth_cpts = equalize_depth(equalized_top_cpts, lowest_min_depth)
     compressed_cpts = compress_cpt_data(
         equalized_depth_cpts, method=compression_method, n_pixels=cpt_depth_pixels
